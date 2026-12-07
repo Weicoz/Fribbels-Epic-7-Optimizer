@@ -19,7 +19,13 @@ from unittest import mock
 from local_mcp.augmenter import augment_item, is_live_export_payload, resolve_effective_level
 from local_mcp.cli import main as cli_main
 from local_mcp.config import ROOT_DIR, RuntimeConfig
-from local_mcp.evaluator import estimate_ingame_es, evaluate_enhance_and_reforge
+from local_mcp.evaluator import (
+    RULE_VERSION,
+    build_account_profile,
+    estimate_ingame_es,
+    evaluate_enhance_and_reforge,
+    is_locked,
+)
 from local_mcp.i18n import GEAR_SLOTS, GameCatalog
 from local_mcp.mcp_server import TOOLS, StdioMcpServer
 from local_mcp.service import FribbelsService, _compute_set_groups_and_format, verify_global_zero_conflicts
@@ -796,7 +802,7 @@ class TestOfflineMcpAndLogic(unittest.TestCase):
                     {"type": "Attack", "value": 50, "rolls": 2},
                 ],
             ),
-            # K3 incompatible set/main (RageSet Atk% ring, +9 ES=57 >= 56, HP%=18%) -> MUST NOT trigger K3
+            # K3 incompatible set/main (RageSet Atk% ring, +9 ES=56.4 >= 56, HP%=18%) -> MUST NOT trigger K3
             _make_item(
                 "k3-bad-set-main",
                 gear="Ring",
@@ -810,10 +816,10 @@ class TestOfflineMcpAndLogic(unittest.TestCase):
                     {"type": "HealthPercent", "value": 18, "rolls": 3},
                     {"type": "CriticalHitChancePercent", "value": 6, "rolls": 2},
                     {"type": "CriticalHitDamagePercent", "value": 6, "rolls": 1},
-                    {"type": "DefensePercent", "value": 5, "rolls": 1},
+                    {"type": "DefensePercent", "value": 6, "rolls": 1},
                 ],
             ),
-            # Valid K3 (HealthSet Helmet, +9 ES=57 >= 56 yellow, HP%=18% >= 16%) -> triggers K3
+            # Valid K3 (HealthSet Helmet, +9 ES=57.0 >= 56 yellow, HP%=18% >= 16%, atk=0, CR+CD>=16) -> triggers K3
             _make_item(
                 "k3-valid",
                 gear="Helmet",
@@ -825,12 +831,12 @@ class TestOfflineMcpAndLogic(unittest.TestCase):
                 main_val=1800,
                 substats=[
                     {"type": "HealthPercent", "value": 18, "rolls": 3},
-                    {"type": "DefensePercent", "value": 10, "rolls": 2},
-                    {"type": "EffectResistancePercent", "value": 6, "rolls": 1},
-                    {"type": "AttackPercent", "value": 6, "rolls": 1},
+                    {"type": "CriticalHitChancePercent", "value": 6, "rolls": 2},
+                    {"type": "CriticalHitDamagePercent", "value": 7, "rolls": 1},
+                    {"type": "DefensePercent", "value": 5, "rolls": 1},
                 ],
             ),
-            # Valid K8 single-stat extreme (Atk%=29% >= 28%) even with low ES (< 67 yellow at +12) -> saved by K8
+            # Valid K8 single-stat extreme (+12 Atk%=33% >= 32%) even with low ES (< 67 yellow at +12) -> saved by K8
             _make_item(
                 "k8-extreme-atk",
                 gear="Weapon",
@@ -839,13 +845,13 @@ class TestOfflineMcpAndLogic(unittest.TestCase):
                 level=85,
                 enhance=12,
                 substats=[
-                    {"type": "AttackPercent", "value": 29, "rolls": 4},
+                    {"type": "AttackPercent", "value": 33, "rolls": 5},
                     {"type": "EffectResistancePercent", "value": 4, "rolls": 1},
                     {"type": "EffectivenessPercent", "value": 4, "rolls": 1},
-                    {"type": "Health", "value": 200, "rolls": 2},
+                    {"type": "Health", "value": 160, "rolls": 1},
                 ],
             ),
-            # Lv85+15 low GS (GS=46, spd=6) -> filtered out of reforge_top
+            # Lv85+15 low reforged ES (ref_es=72.5 < 80, ref_spd=4 < 12) -> filtered out of reforge_top
             _make_item(
                 "reforge-low-gs-skip",
                 gear="Weapon",
@@ -854,13 +860,13 @@ class TestOfflineMcpAndLogic(unittest.TestCase):
                 level=85,
                 enhance=15,
                 substats=[
-                    {"type": "Speed", "value": 6, "rolls": 2},
-                    {"type": "AttackPercent", "value": 14, "rolls": 3},
-                    {"type": "HealthPercent", "value": 12, "rolls": 2},
+                    {"type": "Speed", "value": 4, "rolls": 1},
+                    {"type": "AttackPercent", "value": 10, "rolls": 2},
+                    {"type": "HealthPercent", "value": 10, "rolls": 2},
                     {"type": "DefensePercent", "value": 8, "rolls": 2},
                 ],
             ),
-            # Lv85+15 low GS (GS=48) BUT speed=14 (>=13) -> kept in reforge_top
+            # Lv85+15 low reforged ES (<80) BUT reforged speed=12 (>=12 hard protect) -> kept in reforge_top
             _make_item(
                 "reforge-low-gs-high-spd",
                 gear="Helmet",
@@ -871,7 +877,7 @@ class TestOfflineMcpAndLogic(unittest.TestCase):
                 main_type="Health",
                 main_val=2700,
                 substats=[
-                    {"type": "Speed", "value": 14, "rolls": 4},
+                    {"type": "Speed", "value": 10, "rolls": 3},
                     {"type": "AttackPercent", "value": 8, "rolls": 2},
                     {"type": "HealthPercent", "value": 8, "rolls": 2},
                     {"type": "DefensePercent", "value": 4, "rolls": 1},
@@ -899,7 +905,672 @@ class TestOfflineMcpAndLogic(unittest.TestCase):
 
         self.assertNotIn("reforge-low-gs-skip", reforge_ids)
         self.assertEqual(report["summary"]["reforge_filtered_low_gs"], 1)
+        self.assertEqual(report["summary"]["reforge_filtered_low_es"], 1)
         self.assertIn("reforge-low-gs-high-spd", reforge_ids)
+
+    def test_v21_es_anchors_flat_conversion_and_revenge_purple_intercept(self) -> None:
+        # 1) Exact main-stat ES anchors for Lv70/78/85/88/90 aligned with gear_eval.py
+        base_subs = [{"type": "AttackPercent", "value": 10, "rolls": 2}, {"type": "HealthPercent", "value": 10, "rolls": 2}]
+        expected_anchors = {
+            70: (3.0, 6.0, 9.0, 12.5, 16.0, 20.0),
+            78: (3.5, 7.0, 10.5, 14.0, 18.0, 22.5),
+            85: (4.0, 8.0, 12.0, 16.0, 20.0, 25.0),
+            88: (4.5, 8.5, 13.0, 17.5, 21.5, 26.5),
+            90: (4.5, 9.0, 13.5, 18.0, 22.5, 27.5),
+        }
+        for lv, bonuses in expected_anchors.items():
+            for enh, bonus in zip((0, 3, 6, 9, 12, 15), bonuses):
+                it = _make_item(f"es-{lv}-{enh}", gear="Weapon", level=lv, enhance=enh, substats=base_subs)
+                self.assertAlmostEqual(estimate_ingame_es(it, lv), 20.0 + bonus, places=1)
+
+        # 2) Flat substat GS conversion: Atk/11, HP/56, Def/6
+        flat_it = _make_item(
+            "flat-conv",
+            gear="Weapon",
+            level=85,
+            enhance=0,
+            substats=[
+                {"type": "Attack", "value": 44, "rolls": 1},     # 4.0
+                {"type": "Health", "value": 224, "rolls": 1},    # 4.0
+                {"type": "Defense", "value": 30, "rolls": 1},    # 5.0
+                {"type": "Speed", "value": 3, "rolls": 1},       # 6.0
+            ],
+        )
+        # sub GS = 19.0 + Lv85 +0 anchor 4.0 = 23.0
+        self.assertAlmostEqual(estimate_ingame_es(flat_it, 85), 23.0, places=1)
+
+        # 3) Real-world 20.2 ES RevengeSet Heroic +0 Armor must NOT round up to 22 and must be stopped
+        revenge_purple = _make_item(
+            "revenge-purple-202",
+            gear="Armor",
+            set_name="RevengeSet",
+            rank="Heroic",
+            level=85,
+            enhance=0,
+            main_type="Defense",
+            main_val=300,
+            substats=[
+                {"type": "DefensePercent", "value": 7, "rolls": 1},
+                {"type": "Health", "value": 178, "rolls": 1},
+                {"type": "EffectivenessPercent", "value": 6, "rolls": 1},
+            ],
+        )
+        self.assertAlmostEqual(estimate_ingame_es(revenge_purple, 85), 20.2, places=1)
+        rep = evaluate_enhance_and_reforge([revenge_purple], self.catalog, top_n=20)
+        self.assertTrue(any(x["id"] == "revenge-purple-202" for x in rep["enhance_stoploss_top"]))
+        self.assertFalse(any(x["id"] == "revenge-purple-202" for x in rep["enhance_normal_top"]))
+
+    def test_v21_cohesive_clusters_seven_rescues_and_right_main_check(self) -> None:
+        items = [
+            # Rescue 1: Pen CD% Neck (Atk%+HP%+Spd+flat Def, ES=31.3) -> {CD%, Atk%, HP%, Spd}
+            _make_item(
+                "rescue-1-pen-cd-neck",
+                gear="Necklace",
+                set_name="PenetrationSet",
+                rank="Epic",
+                level=85,
+                enhance=0,
+                main_type="CriticalHitDamagePercent",
+                main_val=65,
+                substats=[
+                    {"type": "AttackPercent", "value": 8, "rolls": 1},
+                    {"type": "Defense", "value": 32, "rolls": 1},
+                    {"type": "HealthPercent", "value": 8, "rolls": 1},
+                    {"type": "Speed", "value": 3, "rolls": 1},
+                ],
+            ),
+            # Rescue 2: +9 Pen Def% Ring with 0-roll flat Attack (ES=62.1 >= 60 green) -> stage-split protects WIP!
+            _make_item(
+                "rescue-2-pen-def-ring-p9",
+                gear="Ring",
+                set_name="PenetrationSet",
+                rank="Epic",
+                level=85,
+                enhance=9,
+                main_type="DefensePercent",
+                main_val=60,
+                substats=[
+                    {"type": "CriticalHitChancePercent", "value": 10, "rolls": 2},
+                    {"type": "HealthPercent", "value": 18, "rolls": 3},
+                    {"type": "Attack", "value": 45, "rolls": 1},
+                    {"type": "Speed", "value": 4, "rolls": 1},
+                ],
+            ),
+            # Rescue 3: Speed Boots (Eff%+Atk%+HP%+flat Atk, ES=29.2) -> {Atk%, HP%, Eff%, Spd}
+            _make_item(
+                "rescue-3-spd-boots-eff-atk-hp",
+                gear="Boots",
+                set_name="SpeedSet",
+                rank="Epic",
+                level=85,
+                enhance=0,
+                main_type="Speed",
+                main_val=40,
+                substats=[
+                    {"type": "EffectivenessPercent", "value": 7, "rolls": 1},
+                    {"type": "AttackPercent", "value": 7, "rolls": 1},
+                    {"type": "HealthPercent", "value": 7, "rolls": 1},
+                    {"type": "Attack", "value": 46, "rolls": 1},
+                ],
+            ),
+            # Rescue 4: Health Helmet (HP%+Atk%+Res%+flat Def, ES=31.2) -> {Atk%, HP%, Def%, Res%, Spd}
+            _make_item(
+                "rescue-4-hp-helm-atk-hp-res",
+                gear="Helmet",
+                set_name="HealthSet",
+                rank="Epic",
+                level=85,
+                enhance=0,
+                main_type="Health",
+                main_val=2700,
+                substats=[
+                    {"type": "Defense", "value": 31, "rolls": 1},
+                    {"type": "HealthPercent", "value": 7, "rolls": 1},
+                    {"type": "AttackPercent", "value": 8, "rolls": 1},
+                    {"type": "EffectResistancePercent", "value": 7, "rolls": 1},
+                ],
+            ),
+            # Rescue 5: Speed CD% Neck (HP%+Def%+Spd+flat Def, ES=29.2) -> {Def%, HP%, CR%, CD%, Spd}
+            _make_item(
+                "rescue-5-spd-cd-neck-hp-def",
+                gear="Necklace",
+                set_name="SpeedSet",
+                rank="Epic",
+                level=85,
+                enhance=0,
+                main_type="CriticalHitDamagePercent",
+                main_val=65,
+                substats=[
+                    {"type": "HealthPercent", "value": 7, "rolls": 1},
+                    {"type": "Defense", "value": 31, "rolls": 1},
+                    {"type": "Speed", "value": 4, "rolls": 1},
+                    {"type": "DefensePercent", "value": 5, "rolls": 1},
+                ],
+            ),
+            # Rescue 6: Counter Def% Ring (CR%+HP%+CD%+flat Def, ES=31.1) -> {Def%, HP%, CR%, CD%, Spd}
+            _make_item(
+                "rescue-6-counter-def-ring",
+                gear="Ring",
+                set_name="CounterSet",
+                rank="Epic",
+                level=85,
+                enhance=0,
+                main_type="DefensePercent",
+                main_val=60,
+                substats=[
+                    {"type": "CriticalHitChancePercent", "value": 5, "rolls": 1},
+                    {"type": "HealthPercent", "value": 8, "rolls": 1},
+                    {"type": "CriticalHitDamagePercent", "value": 6, "rolls": 1},
+                    {"type": "Defense", "value": 26, "rolls": 1},
+                ],
+            ),
+            # Rescue 7: Counter Atk% Ring (HP%+Def%+Res%+flat HP, ES=29.2) -> {Atk%, HP%, Def%, Res%, Spd}
+            _make_item(
+                "rescue-7-counter-atk-res-ring",
+                gear="Ring",
+                set_name="CounterSet",
+                rank="Epic",
+                level=85,
+                enhance=0,
+                main_type="AttackPercent",
+                main_val=60,
+                substats=[
+                    {"type": "HealthPercent", "value": 8, "rolls": 1},
+                    {"type": "DefensePercent", "value": 7, "rolls": 1},
+                    {"type": "EffectResistancePercent", "value": 7, "rolls": 1},
+                    {"type": "Health", "value": 180, "rolls": 1},
+                ],
+            ),
+            # Intercept: HitSet Def% Ring with CD%+HP%+Atk%+flat Def -> main Def% incompatible with {CD%, Atk%, HP%, Spd}
+            _make_item(
+                "intercept-hit-def-ring",
+                gear="Ring",
+                set_name="HitSet",
+                rank="Epic",
+                level=85,
+                enhance=0,
+                main_type="DefensePercent",
+                main_val=60,
+                substats=[
+                    {"type": "CriticalHitDamagePercent", "value": 5, "rolls": 1},
+                    {"type": "HealthPercent", "value": 8, "rolls": 1},
+                    {"type": "AttackPercent", "value": 5, "rolls": 1},
+                    {"type": "Defense", "value": 32, "rolls": 1},
+                ],
+            ),
+            # Intercept: +12 WIP single-flat where flat absorbed rolls>=2 -> stopped
+            _make_item(
+                "intercept-wip-flat-rolled",
+                gear="Necklace",
+                set_name="SpeedSet",
+                rank="Epic",
+                level=85,
+                enhance=12,
+                main_type="DefensePercent",
+                main_val=60,
+                substats=[
+                    {"type": "Speed", "value": 4, "rolls": 1},
+                    {"type": "Health", "value": 401, "rolls": 2},
+                    {"type": "HealthPercent", "value": 16, "rolls": 3},
+                    {"type": "CriticalHitDamagePercent", "value": 12, "rolls": 2},
+                ],
+            ),
+        ]
+        rep = evaluate_enhance_and_reforge(items, self.catalog, top_n=50)
+        normal_ids = {x["id"] for x in rep["enhance_normal_top"]}
+        stop_ids = {x["id"] for x in rep["enhance_stoploss_top"]}
+
+        for rid in (
+            "rescue-1-pen-cd-neck",
+            "rescue-2-pen-def-ring-p9",
+            "rescue-3-spd-boots-eff-atk-hp",
+            "rescue-4-hp-helm-atk-hp-res",
+            "rescue-5-spd-cd-neck-hp-def",
+            "rescue-6-counter-def-ring",
+            "rescue-7-counter-atk-res-ring",
+        ):
+            self.assertIn(rid, normal_ids, f"Expected {rid} to be rescued in enhance_normal_top")
+            self.assertNotIn(rid, stop_ids)
+
+        self.assertIn("intercept-hit-def-ring", stop_ids)
+        self.assertNotIn("intercept-hit-def-ring", normal_ids)
+        self.assertIn("intercept-wip-flat-rolled", stop_ids)
+
+    def test_v21_four_leak_blocks_and_track_b_inversion_fix(self) -> None:
+        items = [
+            # 1) 0-flat four-uncohesive +0 Epic (not speed, not pure support) -> stopped on normal/abundant set
+            _make_item(
+                "leak-1-four-uncohesive",
+                gear="Weapon",
+                set_name="SpeedSet",
+                rank="Epic",
+                level=85,
+                enhance=0,
+                substats=[
+                    {"type": "CriticalHitChancePercent", "value": 5, "rolls": 1},
+                    {"type": "HealthPercent", "value": 8, "rolls": 1},
+                    {"type": "EffectivenessPercent", "value": 8, "rolls": 1},
+                    {"type": "EffectResistancePercent", "value": 8, "rolls": 1},
+                ],
+            ),
+            # 2a) Heroic +0 non-speed with 0 flats but NOT 3-cohesive (ES=28.0) -> stopped
+            _make_item(
+                "leak-2a-heroic-uncohesive",
+                gear="Armor",
+                set_name="HealthSet",
+                rank="Heroic",
+                level=85,
+                enhance=0,
+                main_type="Defense",
+                main_val=300,
+                substats=[
+                    {"type": "DefensePercent", "value": 8, "rolls": 1},
+                    {"type": "CriticalHitChancePercent", "value": 5, "rolls": 1},
+                    {"type": "EffectivenessPercent", "value": 8, "rolls": 1},
+                ],
+            ),
+            # 2b) Heroic +0 non-speed with 0 flats + 3 cohesive + ES>=22 -> passes!
+            _make_item(
+                "pass-2b-heroic-cohesive",
+                gear="Helmet",
+                set_name="PenetrationSet",
+                rank="Heroic",
+                level=85,
+                enhance=0,
+                main_type="Health",
+                main_val=2700,
+                substats=[
+                    {"type": "CriticalHitDamagePercent", "value": 7, "rolls": 1},
+                    {"type": "DefensePercent", "value": 7, "rolls": 1},
+                    {"type": "CriticalHitChancePercent", "value": 5, "rolls": 1},
+                ],
+            ),
+            # 3) <=Lv84 WIP (+9 Lv78 & +12 Lv80) without high speed jump -> stopped
+            _make_item(
+                "leak-3a-lv78-p9",
+                gear="Necklace",
+                set_name="HitSet",
+                rank="Epic",
+                level=78,
+                enhance=9,
+                main_type="CriticalHitDamagePercent",
+                main_val=65,
+                substats=[
+                    {"type": "AttackPercent", "value": 14, "rolls": 2},
+                    {"type": "EffectResistancePercent", "value": 7, "rolls": 1},
+                    {"type": "Speed", "value": 4, "rolls": 1},
+                    {"type": "EffectivenessPercent", "value": 20, "rolls": 3},
+                ],
+            ),
+            _make_item(
+                "leak-3b-lv80-p12",
+                gear="Weapon",
+                set_name="HealthSet",
+                rank="Epic",
+                level=80,
+                enhance=12,
+                substats=[
+                    {"type": "HealthPercent", "value": 7, "rolls": 1},
+                    {"type": "Speed", "value": 6, "rolls": 2},
+                    {"type": "CriticalHitChancePercent", "value": 13, "rolls": 3},
+                    {"type": "EffectResistancePercent", "value": 13, "rolls": 2},
+                ],
+            ),
+            # 4a) SpeedSet Epic Armor +0 with 3 speed & low ES (23.2 < 28) -> MUST NOT enter Track B (no inversion!)
+            _make_item(
+                "inv-4a-spdset-armor-3spd-low",
+                gear="Armor",
+                set_name="SpeedSet",
+                rank="Epic",
+                level=85,
+                enhance=0,
+                main_type="Defense",
+                main_val=300,
+                substats=[
+                    {"type": "Speed", "value": 3, "rolls": 1},
+                    {"type": "Health", "value": 170, "rolls": 1},
+                    {"type": "Defense", "value": 25, "rolls": 1},
+                    {"type": "EffectResistancePercent", "value": 5, "rolls": 1},
+                ],
+            ),
+            # 4b) Non-SpeedSet Epic Armor +0 with 3 speed, <=1 flat, ES=29.0 >= 28.0 -> ENTERS Track B (unified!)
+            _make_item(
+                "inv-4b-counter-armor-3spd-hi",
+                gear="Armor",
+                set_name="CounterSet",
+                rank="Epic",
+                level=85,
+                enhance=0,
+                main_type="Defense",
+                main_val=300,
+                substats=[
+                    {"type": "Speed", "value": 3, "rolls": 1},
+                    {"type": "HealthPercent", "value": 8, "rolls": 1},
+                    {"type": "DefensePercent", "value": 8, "rolls": 1},
+                    {"type": "Health", "value": 168, "rolls": 1},
+                ],
+            ),
+            # 4c) Epic Weapon +0 with 3 speed + dual flats -> requires >=4 speed, rejected from Track B!
+            _make_item(
+                "inv-4c-epic-wpn-3spd-dualflat",
+                gear="Weapon",
+                set_name="SpeedSet",
+                rank="Epic",
+                level=85,
+                enhance=0,
+                substats=[
+                    {"type": "Speed", "value": 3, "rolls": 1},
+                    {"type": "Attack", "value": 40, "rolls": 1},
+                    {"type": "Health", "value": 170, "rolls": 1},
+                    {"type": "AttackPercent", "value": 6, "rolls": 1},
+                ],
+            ),
+        ]
+        rep = evaluate_enhance_and_reforge(items, self.catalog, top_n=50)
+        normal_ids = {x["id"] for x in rep["enhance_normal_top"]}
+        speed_ids = {x["id"] for x in rep["enhance_speed_top"]}
+        stop_ids = {x["id"] for x in rep["enhance_stoploss_top"]}
+
+        self.assertIn("leak-1-four-uncohesive", stop_ids)
+        self.assertIn("leak-2a-heroic-uncohesive", stop_ids)
+        self.assertIn("pass-2b-heroic-cohesive", normal_ids)
+        self.assertIn("leak-3a-lv78-p9", stop_ids)
+        self.assertIn("leak-3b-lv80-p12", stop_ids)
+        self.assertNotIn("inv-4a-spdset-armor-3spd-low", speed_ids)
+        self.assertIn("inv-4a-spdset-armor-3spd-low", stop_ids)
+        self.assertIn("inv-4b-counter-armor-3spd-hi", speed_ids)
+        self.assertNotIn("inv-4c-epic-wpn-3spd-dualflat", speed_ids)
+        self.assertIn("inv-4c-epic-wpn-3spd-dualflat", stop_ids)
+
+    def test_v21_exact_k1_to_k8_rules(self) -> None:
+        items = [
+            # K1 必暴核 (cr=0, atk=16, cd=14, +9 yellow ES=57.0)
+            _make_item(
+                "k1-valid",
+                gear="Weapon",
+                set_name="DestructionSet",
+                rank="Epic",
+                level=85,
+                enhance=9,
+                substats=[
+                    {"type": "AttackPercent", "value": 16, "rolls": 3},
+                    {"type": "CriticalHitDamagePercent", "value": 14, "rolls": 2},
+                    {"type": "HealthPercent", "value": 5, "rolls": 1},
+                    {"type": "DefensePercent", "value": 4, "rolls": 1},
+                ],
+            ),
+            # K2 无暴攻核 (cr=0, cd=0, atk=18, hp+def+spd*2>=18, +9 yellow ES=57.0)
+            _make_item(
+                "k2-valid",
+                gear="Weapon",
+                set_name="AttackSet",
+                rank="Epic",
+                level=85,
+                enhance=9,
+                substats=[
+                    {"type": "AttackPercent", "value": 18, "rolls": 3},
+                    {"type": "HealthPercent", "value": 11, "rolls": 2},
+                    {"type": "DefensePercent", "value": 8, "rolls": 1},
+                    {"type": "EffectivenessPercent", "value": 4, "rolls": 1},
+                ],
+            ),
+            # K4 防核体系 (def=18, hp+res=18, +9 yellow ES=56.0)
+            _make_item(
+                "k4-valid",
+                gear="Armor",
+                set_name="CounterSet",
+                rank="Epic",
+                level=85,
+                enhance=9,
+                main_type="Defense",
+                main_val=300,
+                substats=[
+                    {"type": "DefensePercent", "value": 18, "rolls": 3},
+                    {"type": "HealthPercent", "value": 10, "rolls": 2},
+                    {"type": "EffectResistancePercent", "value": 8, "rolls": 1},
+                    {"type": "AttackPercent", "value": 4, "rolls": 1},
+                ],
+            ),
+            # K5 命中输出 (eff=17, atk=14, +9 yellow ES=57.0)
+            _make_item(
+                "k5-valid",
+                gear="Weapon",
+                set_name="HitSet",
+                rank="Epic",
+                level=85,
+                enhance=9,
+                substats=[
+                    {"type": "EffectivenessPercent", "value": 17, "rolls": 3},
+                    {"type": "AttackPercent", "value": 14, "rolls": 2},
+                    {"type": "Speed", "value": 3, "rolls": 1},
+                    {"type": "HealthPercent", "value": 4, "rolls": 1},
+                ],
+            ),
+            # K6 抗性反手 (res=18, atk=14, +9 yellow ES=56.0)
+            _make_item(
+                "k6-valid",
+                gear="Weapon",
+                set_name="CounterSet",
+                rank="Epic",
+                level=85,
+                enhance=9,
+                substats=[
+                    {"type": "EffectResistancePercent", "value": 18, "rolls": 3},
+                    {"type": "AttackPercent", "value": 14, "rolls": 2},
+                    {"type": "HealthPercent", "value": 4, "rolls": 1},
+                    {"type": "DefensePercent", "value": 4, "rolls": 1},
+                ],
+            ),
+            # K7 输出套全肉散件 (DestructionSet Armor, hp=16, hp+def+res+eff=42, +9 yellow ES=58.0)
+            _make_item(
+                "k7-valid",
+                gear="Armor",
+                set_name="DestructionSet",
+                rank="Epic",
+                level=85,
+                enhance=9,
+                main_type="Defense",
+                main_val=300,
+                substats=[
+                    {"type": "HealthPercent", "value": 16, "rolls": 3},
+                    {"type": "DefensePercent", "value": 12, "rolls": 2},
+                    {"type": "EffectResistancePercent", "value": 8, "rolls": 1},
+                    {"type": "EffectivenessPercent", "value": 6, "rolls": 1},
+                ],
+            ),
+        ]
+        rep = evaluate_enhance_and_reforge(items, self.catalog, top_n=50)
+        by_id = {x["id"]: x for x in rep["enhance_normal_top"]}
+        for kid, expected_code in (
+            ("k1-valid", "K1"),
+            ("k2-valid", "K2"),
+            ("k4-valid", "K4"),
+            ("k5-valid", "K5"),
+            ("k6-valid", "K6"),
+            ("k7-valid", "K7"),
+        ):
+            self.assertIn(kid, by_id, f"{kid} missing from enhance_normal_top")
+            self.assertIn(expected_code, by_id[kid]["k_rules"])
+
+    def test_v21_dynamic_account_growth_scarcity_lock_and_unknown_set(self) -> None:
+        # 1) is_locked recognizes both `locked` and live-export raw field `l`
+        self.assertTrue(is_locked({"id": "l1", "l": True}))
+        self.assertTrue(is_locked({"id": "l2", "locked": True}))
+        self.assertFalse(is_locked({"id": "l3", "l": False}))
+        aug_l = augment_item({"id": "l4", "gear": "Weapon", "set": "SpeedSet", "level": 85, "l": True})
+        self.assertTrue(aug_l["locked"])
+
+        # Helper to synthesize an account inventory at a given maturity stage
+        def _make_account(lv90_n: int, lv85_p15_n: int, gs_each: int, top_spd: int, imm_n: int) -> list[dict[str, Any]]:
+            inv: list[dict[str, Any]] = []
+            slots = ("Weapon", "Helmet", "Armor", "Necklace", "Ring", "Boots")
+            for idx in range(lv90_n):
+                sl = slots[idx % len(slots)]
+                spd_val = top_spd if (idx < 30 and sl != "Boots") else 8
+                rem = max(4, gs_each - spd_val * 2)
+                inv.append(
+                    _make_item(
+                        f"lv90-{idx}",
+                        gear=sl,
+                        set_name="SpeedSet",
+                        level=90,
+                        enhance=15,
+                        main_type="Speed" if sl == "Boots" else "Attack",
+                        substats=[
+                            {"type": "Speed", "value": spd_val, "rolls": 4},
+                            {"type": "AttackPercent", "value": rem // 2, "rolls": 3},
+                            {"type": "HealthPercent", "value": rem - rem // 2, "rolls": 2},
+                        ],
+                    )
+                )
+            for idx in range(lv85_p15_n):
+                sl = slots[idx % len(slots)]
+                inv.append(
+                    _make_item(
+                        f"lv85-{idx}",
+                        gear=sl,
+                        set_name="HealthSet",
+                        level=85,
+                        enhance=15,
+                        main_type="Speed" if sl == "Boots" else "Attack",
+                        substats=[
+                            {"type": "AttackPercent", "value": gs_each // 2, "rolls": 4},
+                            {"type": "HealthPercent", "value": gs_each - gs_each // 2, "rolls": 4},
+                        ],
+                    )
+                )
+            for idx in range(imm_n):
+                sl = slots[idx % len(slots)]
+                inv.append(
+                    _make_item(
+                        f"imm-{idx}",
+                        gear=sl,
+                        set_name="ImmunitySet",
+                        level=85,
+                        enhance=15,
+                        main_type="Speed" if sl == "Boots" else "Attack",
+                        substats=[
+                            {"type": "HealthPercent", "value": 30, "rolls": 4},
+                            {"type": "DefensePercent", "value": 28, "rolls": 4},
+                        ],
+                    )
+                )
+            return inv
+
+        # 2) Account growth progression: early -> mid_late -> endgame
+        early_prof = build_account_profile(_make_account(10, 50, gs_each=52, top_spd=14, imm_n=10), self.catalog)
+        mid_prof = build_account_profile(_make_account(120, 120, gs_each=60, top_spd=17, imm_n=15), self.catalog)
+        end_prof = build_account_profile(_make_account(520, 60, gs_each=68, top_spd=22, imm_n=110), self.catalog)
+
+        self.assertEqual(early_prof["stage"], "early")
+        self.assertEqual(early_prof["reforge_min_es"], 74.0)
+        self.assertEqual(early_prof["plus0_strictness_delta"], -1.0)
+        self.assertEqual(early_prof["slot_speed_lines"]["Weapon"]["spd_protect_line"], 12)
+        self.assertIn("ImmunitySet", early_prof["scarce_sets"])
+
+        self.assertEqual(mid_prof["stage"], "mid_late")
+        self.assertEqual(mid_prof["reforge_min_es"], 80.0)
+        self.assertEqual(mid_prof["plus0_strictness_delta"], 0.0)
+        self.assertEqual(mid_prof["slot_speed_lines"]["Weapon"]["spd_protect_line"], 13)
+        self.assertIn("ImmunitySet", mid_prof["scarce_sets"])
+        self.assertIn("SpeedSet", mid_prof["abundant_sets"])
+
+        self.assertEqual(end_prof["stage"], "endgame")
+        self.assertEqual(end_prof["reforge_min_es"], 84.0)
+        self.assertEqual(end_prof["plus0_strictness_delta"], 1.0)
+        # Top-5 speed >= 21 -> dynamic speed protection rises to 15!
+        self.assertEqual(end_prof["slot_speed_lines"]["Weapon"]["spd_protect_line"], 15)
+        # ImmunitySet grew from 15 (<30 scarce) to 110 (>=100 abundant) -> auto-tightened!
+        self.assertNotIn("ImmunitySet", end_prof["scarce_sets"])
+        self.assertIn("ImmunitySet", end_prof["abundant_sets"])
+
+        # 3) Dynamic scarcity protection + unknown future-patch set protection + locked +15 skip + summary metadata
+        base_mid = _make_account(120, 120, gs_each=60, top_spd=17, imm_n=10)
+        scarce_uncohesive = _make_item(
+            "scarce-imm-uncohesive",
+            gear="Weapon",
+            set_name="ImmunitySet",
+            rank="Epic",
+            level=85,
+            enhance=0,
+            substats=[
+                {"type": "CriticalHitChancePercent", "value": 5, "rolls": 1},
+                {"type": "HealthPercent", "value": 8, "rolls": 1},
+                {"type": "EffectivenessPercent", "value": 8, "rolls": 1},
+                {"type": "EffectResistancePercent", "value": 8, "rolls": 1},
+            ],
+        )
+        scarce_yellow_grace = _make_item(
+            "scarce-imm-yellow-grace",
+            gear="Helmet",
+            set_name="ImmunitySet",
+            rank="Epic",
+            level=85,
+            enhance=6,
+            main_type="Health",
+            main_val=1500,
+            substats=[
+                {"type": "HealthPercent", "value": 12, "rolls": 2},
+                {"type": "DefensePercent", "value": 10, "rolls": 2},
+                {"type": "EffectResistancePercent", "value": 10, "rolls": 2},
+            ],
+        )  # ES = 32 + 12 = 44.0 (yellow 45.0 - 1.0 grace -> manual review!)
+        unknown_patch_set = _make_item(
+            "unknown-future-set-item",
+            gear="Weapon",
+            set_name="AstralNovaSet",
+            rank="Epic",
+            level=85,
+            enhance=0,
+            substats=[
+                {"type": "Attack", "value": 35, "rolls": 1},
+                {"type": "Health", "value": 150, "rolls": 1},
+                {"type": "Defense", "value": 25, "rolls": 1},
+                {"type": "EffectivenessPercent", "value": 4, "rolls": 1},
+            ],
+        )
+        locked_low_p15 = _make_item(
+            "locked-low-p15",
+            gear="Weapon",
+            set_name="SpeedSet",
+            rank="Epic",
+            level=85,
+            enhance=15,
+            substats=[
+                {"type": "AttackPercent", "value": 12, "rolls": 2},
+                {"type": "HealthPercent", "value": 10, "rolls": 2},
+                {"type": "DefensePercent", "value": 8, "rolls": 2},
+                {"type": "EffectivenessPercent", "value": 6, "rolls": 2},
+            ],
+            extra={"l": True},
+        )
+        rep = evaluate_enhance_and_reforge(
+            base_mid + [scarce_uncohesive, scarce_yellow_grace, unknown_patch_set, locked_low_p15],
+            self.catalog,
+            top_n=50,
+        )
+        mr_by_id = {x["id"]: x for x in rep["enhance_manual_review_top"]}
+        stop_ids = {x["id"] for x in rep["enhance_stoploss_top"]}
+        retire_ids = {x["id"] for x in rep["plus15_retire_top"]}
+
+        self.assertIn("scarce-imm-uncohesive", mr_by_id)
+        self.assertNotIn("scarce-imm-uncohesive", stop_ids)
+        self.assertIn("scarce-imm-yellow-grace", mr_by_id)
+        self.assertNotIn("scarce-imm-yellow-grace", stop_ids)
+        self.assertIn("unknown-future-set-item", mr_by_id)
+        self.assertNotIn("unknown-future-set-item", stop_ids)
+        self.assertIn("未知新套装", mr_by_id["unknown-future-set-item"]["reason"])
+        self.assertIn("同步上游数据", mr_by_id["unknown-future-set-item"]["reason"])
+        # Locked low-ES +15 (via raw live-export `l: True`) MUST NOT appear in plus15_retire_top
+        self.assertNotIn("locked-low-p15", retire_ids)
+
+        summary = rep["summary"]
+        self.assertEqual(summary["rule_version"], RULE_VERSION)
+        self.assertIn("game_baseline", summary)
+        self.assertIn("account_profile", summary)
+        self.assertIn("herodata_stale", summary)
+        self.assertEqual(summary["unknown_sets_detected"], ["AstralNovaSet"])
+        self.assertTrue(any("AstralNovaSet" in w for w in summary["herodata_warnings"]))
 
     def test_storage_flag_parsing_and_herodata_staleness_warning(self) -> None:
         # 1) storage parsing: never confuse live-export hex field `s` or string "false" with storage=True

@@ -362,7 +362,8 @@ def augment_item(raw_item: dict[str, Any]) -> dict[str, Any]:
 
     item["enhance"] = int(item.get("enhance") or 0)
     item["level"] = int(item.get("level") or 0)
-    item["locked"] = _parse_bool_flag(item.get("locked"), False)
+    raw_locked = item.get("locked") if item.get("locked") is not None else item.get("l")
+    item["locked"] = _parse_bool_flag(raw_locked, False)
     # Storage is a boolean field in Fribbels saves; never derive it from raw live-export hex field `s`.
     item["storage"] = _parse_bool_flag(item.get("storage"), False)
     item["disableMods"] = _parse_bool_flag(item.get("disableMods"), False)

@@ -23,7 +23,7 @@ from local_mcp.augmenter import (
 )
 from local_mcp.backend import BackendError, FribbelsBackendClient
 from local_mcp.config import RuntimeConfig
-from local_mcp.evaluator import evaluate_enhance_and_reforge
+from local_mcp.evaluator import evaluate_enhance_and_reforge, is_locked
 from local_mcp.i18n import GEAR_SLOTS, SET_PIECES, GameCatalog
 
 VALID_SORT_COLUMNS = {
@@ -673,7 +673,7 @@ class FribbelsService:
                 eq_name = str(it.get("equippedByName") or "")
                 if not eq_name or not self.catalog.hero_matches_query(eq_name, equipped_by):
                     continue
-            if locked is not None and bool(it.get("locked", False)) != bool(locked):
+            if locked is not None and is_locked(it) != bool(locked):
                 continue
             can_reforge_now = is_reforgeable_now(it)
             if reforgeable_only and not can_reforge_now:
@@ -797,7 +797,7 @@ class FribbelsService:
         if not allow_equipped_items:
             items = [it for it in items if not it.get("equippedById") or it.get("equippedById") == hero_id]
         if not allow_locked_items:
-            items = [it for it in items if not it.get("locked") or it.get("equippedById") == hero_id]
+            items = [it for it in items if not is_locked(it) or it.get("equippedById") == hero_id]
         if only_maxed_gear:
             items = [it for it in items if int(it.get("enhance") or 0) == 15 and not is_reforgeable_now(it)]
         if ordered_hero_priority:
@@ -1337,15 +1337,26 @@ class FribbelsService:
         target_gs_reforged: int = 66,
         save_path: str | None = None,
     ) -> dict[str, Any]:
+        extra_unknown_heroes: list[str] = []
         if save_path:
             sp = Path(save_path).expanduser()
             if not sp.is_file():
                 raise FileNotFoundError(f"Save file not found: {sp}")
             raw = json.loads(sp.read_text(encoding="utf-8"))
             items = list(raw.get("items") or [])
+            known = set(self.catalog.hero_data.keys())
+            extra_unknown_heroes = sorted(
+                {
+                    str(h.get("name"))
+                    for h in (raw.get("heroes") or [])
+                    if isinstance(h, dict) and h.get("name") and str(h.get("name")) not in known
+                }
+            )
         else:
             self.backend.ensure_running(auto_start=True)
             items = self.backend.get_all_items()
+
+        herodata_status = self._inspect_herodata_freshness(extra_unknown_heroes=extra_unknown_heroes)
 
         return evaluate_enhance_and_reforge(
             items,
@@ -1356,6 +1367,7 @@ class FribbelsService:
             top_n=top_n,
             include_equipped=include_equipped,
             target_gs_reforged=target_gs_reforged,
+            herodata_status=herodata_status,
         )
 
     # ------------------------------------------------------------------
@@ -1536,7 +1548,7 @@ class FribbelsService:
             "gs": int(it.get("wss") or 0),
             "reforged_gs": int(it.get("reforgedWss") or 0),
             "reforgeable_now": is_reforgeable_now(it),
-            "locked": bool(it.get("locked", False)),
+            "locked": is_locked(it),
             "storage": bool(it.get("storage", False)),
             "equipped_by": eq_by,
             "equipped_by_zh": self.catalog.hero_zh(eq_by) if eq_by else None,
