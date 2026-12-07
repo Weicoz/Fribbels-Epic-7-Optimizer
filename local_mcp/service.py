@@ -33,6 +33,7 @@ VALID_SORT_COLUMNS = {
 }
 
 STAT_DELTA_KEYS = ("atk", "hp", "def", "spd", "cr", "cd", "eff", "res", "ehp", "cp", "dmg", "mcdmg", "score", "bs")
+HERODATA_STALE_DAYS = 90
 
 
 def _utc_stamp() -> str:
@@ -193,6 +194,7 @@ class FribbelsService:
         self.backend = backend or FribbelsBackendClient(self.config, self.catalog)
         self.current_save_path: Path | None = None
         self._rollback_history: list[dict[str, Any]] = []
+        self._last_unknown_heroes: list[str] = []
 
     # ------------------------------------------------------------------
     # 1. fribbels_status
@@ -211,15 +213,50 @@ class FribbelsService:
         loaded_heroes = 0
         loaded_items = 0
         opt_in_progress = False
+        backend_unknown_heroes: list[str] = []
         if alive:
             try:
                 opt_in_progress = self.backend.in_progress()
-                loaded_heroes = len(self.backend.get_all_heroes())
+                backend_heroes = self.backend.get_all_heroes()
+                loaded_heroes = len(backend_heroes)
                 loaded_items = len(self.backend.get_all_items())
+                known_names = set(self.catalog.hero_data.keys())
+                backend_unknown_heroes = sorted(
+                    {
+                        str(h.get("name"))
+                        for h in backend_heroes
+                        if h.get("name") and str(h.get("name")) not in known_names
+                    }
+                )
             except BackendError:
                 pass
 
+        herodata_status = self._inspect_herodata_freshness(
+            extra_unknown_heroes=backend_unknown_heroes,
+        )
+
         autosave = self.config.default_autosave_path
+        recent_saves: list[dict[str, Any]] = []
+        if self.config.saves_dir.is_dir():
+            try:
+                json_files = [
+                    p
+                    for p in self.config.saves_dir.iterdir()
+                    if p.is_file() and p.suffix.lower() == ".json"
+                ]
+                json_files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+                for p in json_files[:5]:
+                    st = p.stat()
+                    recent_saves.append(
+                        {
+                            "name": p.name,
+                            "path": str(p),
+                            "size_bytes": st.st_size,
+                            "mtime": dt.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                        }
+                    )
+            except OSError:
+                pass
         return {
             "backend": {
                 "url": self.config.backend_url,
@@ -239,6 +276,7 @@ class FribbelsService:
                 "default_autosave": str(autosave),
                 "default_autosave_exists": autosave.is_file(),
                 "current_loaded_save": str(self.current_save_path) if self.current_save_path else None,
+                "recent_saves": recent_saves,
             },
             "loaded_data": {
                 "heroes_count": loaded_heroes,
@@ -248,7 +286,63 @@ class FribbelsService:
                 "heroes_known": len(self.catalog.hero_data),
                 "artifacts_known": len(self.catalog.artifact_data),
                 "zh_translations": len(self.catalog.zh_translations),
+                **herodata_status,
             },
+        }
+
+    def _inspect_herodata_freshness(
+        self,
+        *,
+        extra_unknown_heroes: list[str] | None = None,
+        now: dt.datetime | None = None,
+    ) -> dict[str, Any]:
+        """Check local herodata.json age (>90 days) and missing/unknown heroes."""
+        herodata_path = self.config.data_dir / "cache" / "herodata.json"
+        exists = herodata_path.is_file()
+        now_dt = now or dt.datetime.now(dt.timezone.utc)
+        if now_dt.tzinfo is None:
+            now_dt = now_dt.replace(tzinfo=dt.timezone.utc)
+
+        updated_at: str | None = None
+        age_days: int | None = None
+        stale = False
+        warnings: list[str] = []
+
+        if not exists:
+            stale = True
+            warnings.append(
+                f"未找到本地英雄数据文件 {herodata_path}，请确认仓库 data/cache/herodata.json 完整或运行 "
+                "python scripts/sync_upstream.py sync 同步上游数据。"
+            )
+        else:
+            mtime_dt = dt.datetime.fromtimestamp(herodata_path.stat().st_mtime, tz=dt.timezone.utc)
+            updated_at = mtime_dt.strftime("%Y-%m-%d")
+            age_days = max(0, int((now_dt - mtime_dt).total_seconds() // 86400))
+            if age_days > HERODATA_STALE_DAYS:
+                stale = True
+                warnings.append(
+                    f"本地 herodata.json 距今已 {age_days} 天未更新（上次更新 {updated_at}，超过 {HERODATA_STALE_DAYS} 天阈值），"
+                    "可能缺少最新上线英雄或技能修正；建议运行 python scripts/sync_upstream.py check 检查并同步上游数据。"
+                )
+
+        missing_heroes = sorted(set(self._last_unknown_heroes) | set(extra_unknown_heroes or []))
+        if missing_heroes:
+            stale = True
+            preview = "、".join(missing_heroes[:8])
+            more = f" 等共 {len(missing_heroes)} 名" if len(missing_heroes) > 8 else ""
+            warnings.append(
+                f"检测到存档中存在本地 herodata.json 未收录的新英雄（{preview}{more}）；"
+                "建议运行 python scripts/sync_upstream.py sync 同步上游最新英雄数据。"
+            )
+
+        return {
+            "herodata_path": str(herodata_path),
+            "herodata_exists": exists,
+            "herodata_updated_at": updated_at,
+            "herodata_age_days": age_days,
+            "herodata_stale": stale,
+            "missing_heroes": missing_heroes,
+            "warnings": warnings,
         }
 
     # ------------------------------------------------------------------
@@ -331,20 +425,23 @@ class FribbelsService:
                 raise ValueError(f"Invalid Fribbels save JSON (missing 'items'): {sp}")
 
             items = augment_items(list(raw.get("items") or []))
+            raw_heroes = list(raw.get("heroes") or [])
+            known = set(self.catalog.hero_data.keys())
+            self._last_unknown_heroes = sorted(
+                {str(h.get("name")) for h in raw_heroes if h.get("name") and str(h.get("name")) not in known}
+            )
             if is_live_export_payload(raw):
                 loaded_format = "live_export"
                 # Reset backend cleanly, then import live-export heroes + items via native mergeHeroes
                 self.backend.set_heroes([])
                 self.backend.set_items([])
-                merge_heroes = build_merge_heroes(list(raw.get("heroes") or []), self.catalog)
+                merge_heroes = build_merge_heroes(raw_heroes, self.catalog)
                 self.backend.merge_heroes(items, merge_heroes, enhance_limit=enhance_limit, hero_filter=hero_filter)
                 actions.append(f"loaded_live_export({sp.name}, filter={hero_filter})")
             else:
                 loaded_format = "fribbels_save"
-                heroes = list(raw.get("heroes") or [])
                 # Keep only heroes known to current herodata catalog (mirrors saves.js:174-178)
-                known = set(self.catalog.hero_data.keys())
-                valid_heroes = [h for h in heroes if h.get("name") in known]
+                valid_heroes = [h for h in raw_heroes if h.get("name") in known]
                 self.backend.set_items(items)
                 self.backend.set_heroes(valid_heroes)
                 actions.append(f"loaded_save({sp.name}, heroes={len(valid_heroes)}, items={len(items)})")
@@ -363,7 +460,11 @@ class FribbelsService:
                 self.backend.merge_items(m_items, enhance_limit=enhance_limit)
                 actions.append(f"merged_items({mp.name}, items={len(m_items)}, enhance>={enhance_limit})")
             else:
-                m_heroes = build_merge_heroes(list(raw_m.get("heroes") or []), self.catalog)
+                raw_m_heroes = list(raw_m.get("heroes") or [])
+                known = set(self.catalog.hero_data.keys())
+                m_unknown = {str(h.get("name")) for h in raw_m_heroes if h.get("name") and str(h.get("name")) not in known}
+                self._last_unknown_heroes = sorted(set(self._last_unknown_heroes) | m_unknown)
+                m_heroes = build_merge_heroes(raw_m_heroes, self.catalog)
                 self.backend.merge_heroes(m_items, m_heroes, enhance_limit=enhance_limit, hero_filter=hero_filter)
                 actions.append(f"merged_heroes({mp.name}, heroes={len(m_heroes)}, filter={hero_filter})")
 
@@ -638,6 +739,7 @@ class FribbelsService:
         max_item_gs: int | None = None,
         stat_priority: dict[str, float] | None = None,
         top_percent: float = 100.0,
+        max_permutations: int = 500_000_000,
         sort_by: str = "score",
         sort_order: str = "desc",
         top_n: int = 10,
@@ -779,6 +881,21 @@ class FribbelsService:
         for cnt in counts_by_slot.values():
             permutations *= cnt
 
+        if max_permutations and max_permutations > 0 and permutations > max_permutations:
+            return {
+                "ok": False,
+                "hero": self._format_hero_summary(hero_obj),
+                "candidate_counts": counts_by_slot,
+                "estimated_permutations": permutations,
+                "max_permutations": max_permutations,
+                "error": (
+                    f"组合空间过大（{permutations:,} > 上限 {max_permutations:,}）。"
+                    "请增加 sets / 主属性 / min_item_gs 或设置 stat_priority + top_percent（如 30%）收敛搜索，或显式传 max_permutations=0 放开上限。"
+                ),
+                "results_count": 0,
+                "builds": [],
+            }
+
         # Build OptimizationRequest JSON payload matching com.fribbels.request.OptimizationRequest
         sort_col = sort_by.lower().strip()
         if sort_col == "gs":
@@ -908,12 +1025,14 @@ class FribbelsService:
                             }
                         )
                     pieces.append(self._format_item_summary(it))
+            active_sets = self.catalog.sets_array_to_names(row.get("sets"))
             formatted_builds.append(
                 {
                     "rank": rank_idx,
                     "stats": row_stats,
                     "delta_vs_current": deltas,
-                    "sets": self.catalog.sets_array_to_names(row.get("sets")),
+                    "sets": active_sets,
+                    "sets_zh": " + ".join(s["set_zh"] for s in active_sets) if active_sets else "散件",
                     "upgrades_needed": int(row.get("upgrades") or 0),
                     "conversions_needed": int(row.get("conversions") or 0),
                     "equipped_on_others_count": len(conflicts_with),
@@ -1354,6 +1473,18 @@ class FribbelsService:
                         "gs": int(it.get("wss") or 0),
                         "reforged_gs": int(it.get("reforgedWss") or 0),
                     }
+        hero_sets = self.catalog.sets_array_to_names(h.get("sets"))
+        if not hero_sets and isinstance(equip, dict) and equip:
+            counts: dict[str, int] = {}
+            for slot in GEAR_SLOTS:
+                it = equip.get(slot)
+                if isinstance(it, dict) and it.get("set"):
+                    sname = str(it["set"])
+                    counts[sname] = counts.get(sname, 0) + 1
+            for sname, cnt in counts.items():
+                pieces = SET_PIECES.get(sname, 2)
+                for _ in range(cnt // pieces):
+                    hero_sets.append({"set": sname, "set_zh": self.catalog.set_zh(sname)})
         return {
             "id": h.get("id"),
             "name": name,
@@ -1368,7 +1499,8 @@ class FribbelsService:
             "artifact_zh": self.catalog.artifact_zh(h.get("artifactName")),
             "artifact_level": h.get("artifactLevel"),
             "equipped_pieces": len(eq_slots),
-            "sets": self.catalog.sets_array_to_names(h.get("sets")),
+            "sets": hero_sets,
+            "sets_zh": " + ".join(s["set_zh"] for s in hero_sets) if hero_sets else "散件",
             "stats": {k: int(h.get(k) or 0) for k in STAT_DELTA_KEYS},
             "builds_count": len(h.get("builds") or []),
             "equipment": eq_slots,
@@ -1405,6 +1537,7 @@ class FribbelsService:
             "reforged_gs": int(it.get("reforgedWss") or 0),
             "reforgeable_now": is_reforgeable_now(it),
             "locked": bool(it.get("locked", False)),
+            "storage": bool(it.get("storage", False)),
             "equipped_by": eq_by,
             "equipped_by_zh": self.catalog.hero_zh(eq_by) if eq_by else None,
         }

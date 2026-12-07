@@ -107,7 +107,7 @@ class TestRealBackendE2E(unittest.TestCase):
 
         # 6. Run REAL native Java OptimizationRequestHandler on target hero
         # Use keep_current_items=False + allow_equipped_items=False (unequipped + hero's own items)
-        # with top_percent=35 priority pruning so it completes rapidly & deterministically
+        # with top_percent=12 priority pruning so permutations stay well under max_permutations guardrail
         opt = self.service.optimize(
             hero=target_zh,
             predict_reforges=True,
@@ -115,7 +115,7 @@ class TestRealBackendE2E(unittest.TestCase):
             allow_locked_items=True,
             min_enhance=15,
             stat_priority={"spd": 3, "hp": 1, "atk": 1, "cr": 1, "cd": 1},
-            top_percent=25,
+            top_percent=12,
             sort_by="score",
             top_n=5,
         )

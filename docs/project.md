@@ -19,12 +19,14 @@
 | [local_mcp/i18n.py](../local_mcp/i18n.py) | 中英双语目录与 `setBaseStats`/`setArtifactStats` 构造器 |
 | [local_mcp/augmenter.py](../local_mcp/augmenter.py) | 纯 Python 复刻 `ItemAugmenter`、重铸预测、WSS/GS、优先过滤与变换石模拟 |
 | [local_mcp/backend.py](../local_mcp/backend.py) | `backend.jar` HTTP 协议客户端与无头托管生命周期管理 |
-| [local_mcp/evaluator.py](../local_mcp/evaluator.py) | `+0~+12` 常规高分/赌速双轨止损评估与 `Lv85+15` 重铸优先级排序 |
-| [local_mcp/service.py](../local_mcp/service.py) | 9 项核心业务编排、全局零冲突校验、备份与回滚 |
+| [local_mcp/evaluator.py](../local_mcp/evaluator.py) | `+0~+12` 游戏内估算 ES 常规轨/赌速轨/K1–K8 跨界保底评估（含 `esh1_*` Lv78 修正、24 套装协同）与 `Lv85+15` 重铸优先级过滤排序 |
+| [local_mcp/service.py](../local_mcp/service.py) | 9 项核心业务编排、全局零冲突校验、备份回滚与 `herodata.json` 90 天时效/新英雄缺失提醒 |
 | [local_mcp/mcp_server.py](../local_mcp/mcp_server.py) | MCP 协议握手、参数校验与工具分发 |
 | [local_mcp/cli.py](../local_mcp/cli.py) | CLI 参数解析与 JSON 输出 |
 | [scripts/sync_upstream.py](../scripts/sync_upstream.py) | `upstream/main` 更新检查、英雄/神器/语言变更分类与安全 rebase 同步 |
-| [tests_mcp/test_offline.py](../tests_mcp/test_offline.py) | 离线单元测试（MCP 握手、参数校验、零冲突、备份回滚、强化评估、上游检测） |
+| [scripts/deploy_local_app.py](../scripts/deploy_local_app.py) | Java 8 编译最新 24 套装 `backend.jar`、纯 Python 流式更新本地桌面端 `app.asar` 与数据（含自动备份与回滚） |
+| [scripts/verify.py](../scripts/verify.py) | `weicoz-verify` 自建验证运行器（快检/全检/目标桌面端验收 + 唯一结论行 + 戳记） |
+| [tests_mcp/test_offline.py](../tests_mcp/test_offline.py) | 离线单元测试（MCP 握手、参数校验、零冲突、备份回滚、强化评估、上游检测、ASAR 补丁） |
 | [tests_mcp/test_e2e_backend.py](../tests_mcp/test_e2e_backend.py) | 真实 `backend.jar` + 临时副本端到端实测 |
 
 ## 文档链接

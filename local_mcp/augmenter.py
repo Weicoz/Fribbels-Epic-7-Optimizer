@@ -132,6 +132,57 @@ MOD_VALUES: dict[str, dict[str, dict[str, list[tuple[int, int]]]]] = {
 }
 
 
+# Origin Lv78 gift gear exported by live-scanner with raw level=56 and code='esh1_*'
+ORIGIN_LV78_MAIN_SIGNATURES: dict[str, int] = {
+    "Speed": 40,
+    "AttackPercent": 60,
+    "DefensePercent": 60,
+    "HealthPercent": 60,
+    "EffectivenessPercent": 60,
+    "EffectResistancePercent": 60,
+    "CriticalHitChancePercent": 55,
+    "CriticalHitDamagePercent": 65,
+    "Attack": 475,
+    "Defense": 285,
+    "Health": 2565,
+}
+
+
+def _parse_bool_flag(value: Any, default: bool = False) -> bool:
+    """Safely parse boolean flags without misinterpreting string 'false' or raw hex field `s`."""
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, str):
+        norm = value.strip().lower()
+        if norm in ("true", "1", "yes"):
+            return True
+        if norm in ("false", "0", "no", "", "none", "null"):
+            return False
+    return default
+
+
+def resolve_effective_level(item: dict[str, Any]) -> tuple[int, bool]:
+    """Return (effective_level, was_corrected).
+
+    Fixes Origin gift Lv78 items (`code` starting with `esh1_` and raw `level == 56`
+    with Lv78+15 main stat values: 40 spd / 60% main / 475 atk / 285 def / 2565 hp / 55% cr / 65% cd).
+    """
+    raw_level = int(item.get("level") or 0)
+    code = str(item.get("code") or "")
+    if code.startswith("esh1_") and raw_level == 56:
+        main = item.get("main") or {}
+        main_type = str(main.get("type") or "")
+        main_val = int(round(float(main.get("value") or 0)))
+        expected = ORIGIN_LV78_MAIN_SIGNATURES.get(main_type)
+        if expected is not None and main_val == expected:
+            return 78, True
+    return raw_level, False
+
+
 def is_gaveleets(item: dict[str, Any]) -> bool:
     name = str(item.get("name") or "")
     level = int(item.get("level") or 0)
@@ -311,9 +362,10 @@ def augment_item(raw_item: dict[str, Any]) -> dict[str, Any]:
 
     item["enhance"] = int(item.get("enhance") or 0)
     item["level"] = int(item.get("level") or 0)
-    item["locked"] = bool(item.get("locked", False))
-    item["storage"] = bool(item.get("storage", False))
-    item["disableMods"] = bool(item.get("disableMods", False))
+    item["locked"] = _parse_bool_flag(item.get("locked"), False)
+    # Storage is a boolean field in Fribbels saves; never derive it from raw live-export hex field `s`.
+    item["storage"] = _parse_bool_flag(item.get("storage"), False)
+    item["disableMods"] = _parse_bool_flag(item.get("disableMods"), False)
     item["substats"] = item.get("substats") or []
     item["main"] = item.get("main") or {"type": "Attack", "value": 0}
 
@@ -561,15 +613,9 @@ def apply_priority_filter(
         item["priority"] = int(round(score))
         groups.setdefault(str(item.get("gear") or ""), []).append(item)
 
-    all_counts: dict[str, int] = {}
-    for it in all_items:
-        g = str(it.get("gear") or "")
-        all_counts[g] = all_counts.get(g, 0) + 1
-
     passed: list[dict[str, Any]] = []
     for gear, gear_list in groups.items():
         gear_list.sort(key=lambda x: float(x.get("score", 0)), reverse=True)
-        group_len = max(len(gear_list), all_counts.get(gear, len(gear_list)))
-        keep_n = max(1, math.ceil((top_percent / 100.0) * group_len))
+        keep_n = max(1, math.ceil((top_percent / 100.0) * len(gear_list)))
         passed.extend(gear_list[:keep_n])
     return passed
