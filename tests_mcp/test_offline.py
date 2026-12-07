@@ -20,11 +20,15 @@ from local_mcp.augmenter import augment_item, is_live_export_payload, resolve_ef
 from local_mcp.cli import main as cli_main
 from local_mcp.config import ROOT_DIR, RuntimeConfig
 from local_mcp.evaluator import (
+    GAME_BASELINE,
     RULE_VERSION,
     build_account_profile,
     estimate_ingame_es,
     evaluate_enhance_and_reforge,
+    evaluate_piece,
     is_locked,
+    load_gear_rules,
+    recommend_mod_gem,
 )
 from local_mcp.i18n import GEAR_SLOTS, GameCatalog
 from local_mcp.mcp_server import TOOLS, StdioMcpServer
@@ -1701,6 +1705,370 @@ class TestOfflineMcpAndLogic(unittest.TestCase):
             meta_c = out_hdr["files"]["assets"]["files"]["setfervor.png"]
             f.seek(out_off + int(meta_c["offset"]))
             self.assertEqual(f.read(int(meta_c["size"])), new_c.read_bytes())
+
+    def test_ssot_gear_rules_env_override_and_summary_metadata(self) -> None:
+        default_rules = load_gear_rules()
+        self.assertEqual(default_rules["rule_version"], RULE_VERSION)
+        self.assertEqual(default_rules["game_baseline"], GAME_BASELINE)
+        self.assertEqual(len(default_rules["cohesive_clusters"]), 11)
+        self.assertEqual(default_rules["track_b_speed_rules"]["mid_stages"]["heroic_other"]["9"], 12)
+        self.assertEqual(default_rules["track_b_speed_rules"]["mid_stages"]["heroic_other"]["12"], 12)
+
+        sample_item = {
+            "id": "ssot-p0-wpn",
+            "level": 85,
+            "rank": "Epic",
+            "enhance": 0,
+            "set": "SpeedSet",
+            "gear": "Weapon",
+            "main": {"type": "Attack", "value": 100},
+            "substats": [
+                {"type": "AttackPercent", "value": 7, "rolls": 1},
+                {"type": "CriticalHitChancePercent", "value": 5, "rolls": 1},
+                {"type": "CriticalHitDamagePercent", "value": 6.5, "rolls": 1},
+                {"type": "HealthPercent", "value": 0, "rolls": 1},
+            ],
+        }
+        # Default bundled rules (ES=26.4 >= 26.0 -> keep)
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("E7_GEAR_RULES_PATH", None)
+            rep_default = evaluate_enhance_and_reforge([sample_item], self.catalog, top_n=10)
+            self.assertEqual(rep_default["summary"]["rules_source"], "bundled")
+            self.assertEqual(rep_default["summary"]["rule_version"], RULE_VERSION)
+            self.assertEqual(rep_default["summary"]["game_baseline"], GAME_BASELINE)
+            self.assertTrue(any(x["id"] == "ssot-p0-wpn" for x in rep_default["enhance_normal_top"]))
+            self.assertTrue(evaluate_piece(sample_item)["verdict"].startswith("✅"))
+
+        # Custom env override raises +0 synergy threshold to 35.0 -> flips to stoploss
+        custom = copy.deepcopy(default_rules)
+        custom["rule_version"] = "2.1-custom-env-test"
+        custom["stage_thresholds"]["epic_85"]["plus0_base"]["synergy"] = 35.0
+        custom_path = self.tmp_path / "custom_gear_rules.json"
+        custom_path.write_text(json.dumps(custom, ensure_ascii=False), encoding="utf-8")
+
+        with mock.patch.dict(os.environ, {"E7_GEAR_RULES_PATH": str(custom_path)}):
+            loaded_custom = load_gear_rules()
+            self.assertEqual(loaded_custom["rule_version"], "2.1-custom-env-test")
+            rep_env = evaluate_enhance_and_reforge([sample_item], self.catalog, top_n=10)
+            self.assertEqual(rep_env["summary"]["rules_source"], "env")
+            self.assertEqual(rep_env["summary"]["rule_version"], "2.1-custom-env-test")
+            self.assertTrue(any(x["id"] == "ssot-p0-wpn" for x in rep_env["enhance_stoploss_top"]))
+            self.assertFalse(any(x["id"] == "ssot-p0-wpn" for x in rep_env["enhance_normal_top"]))
+            self.assertTrue(evaluate_piece(sample_item)["verdict"].startswith("❌"))
+
+        # Missing env path raises FileNotFoundError cleanly
+        missing_path = self.tmp_path / "nonexistent_gear_rules.json"
+        with mock.patch.dict(os.environ, {"E7_GEAR_RULES_PATH": str(missing_path)}):
+            with self.assertRaises(FileNotFoundError):
+                load_gear_rules()
+
+    def test_heroic_p9_12spd_necklace_protected_in_track_b(self) -> None:
+        p9_neck = _make_item(
+            "heroic-p9-12spd-neck",
+            gear="Necklace",
+            set_name="CriticalSet",
+            rank="Heroic",
+            level=85,
+            enhance=9,
+            main_type="CriticalHitDamagePercent",
+            main_val=40,
+            substats=[
+                {"type": "Speed", "value": 12, "rolls": 4},
+                {"type": "AttackPercent", "value": 7, "rolls": 1},
+                {"type": "HealthPercent", "value": 6, "rolls": 1},
+            ],
+        )
+        p12_neck = _make_item(
+            "heroic-p12-12spd-neck",
+            gear="Necklace",
+            set_name="CriticalSet",
+            rank="Heroic",
+            level=85,
+            enhance=12,
+            main_type="CriticalHitDamagePercent",
+            main_val=50,
+            substats=[
+                {"type": "Speed", "value": 12, "rolls": 4},
+                {"type": "AttackPercent", "value": 7, "rolls": 1},
+                {"type": "HealthPercent", "value": 6, "rolls": 1},
+                {"type": "DefensePercent", "value": 6, "rolls": 1},
+            ],
+        )
+        rep = evaluate_enhance_and_reforge([p9_neck, p12_neck], self.catalog, top_n=20)
+        speed_ids = {x["id"] for x in rep["enhance_speed_top"]}
+        stop_ids = {x["id"] for x in rep["enhance_stoploss_top"]}
+
+        self.assertIn("heroic-p9-12spd-neck", speed_ids)
+        self.assertNotIn("heroic-p9-12spd-neck", stop_ids)
+        self.assertIn("heroic-p12-12spd-neck", speed_ids)
+        self.assertNotIn("heroic-p12-12spd-neck", stop_ids)
+
+        sp = evaluate_piece(p9_neck)
+        self.assertTrue(sp["verdict"].startswith("🔥"), sp["verdict"])
+        self.assertIn("+9红线12速", sp["verdict"])
+
+    def test_mod_gem_rules_candidates_and_single_item_advice(self) -> None:
+        # 1) rolls=1 optimal high-mod-potential +15 helmet -> recommended & in mod_candidates_top
+        opt_helm = _make_item(
+            "mod-opt-helm",
+            gear="Helmet",
+            set_name="SpeedSet",
+            rank="Epic",
+            level=90,
+            enhance=15,
+            main_type="Health",
+            main_val=2835,
+            substats=[
+                {"type": "AttackPercent", "value": 24, "rolls": 3},
+                {"type": "CriticalHitChancePercent", "value": 12, "rolls": 2},
+                {"type": "Speed", "value": 12, "rolls": 3},
+                {"type": "Attack", "value": 45, "rolls": 1},
+            ],
+        )
+        # 2) rolls=3 heavy loss -> not recommended, warns 不建议洗
+        heavy_helm = _make_item(
+            "mod-heavy-loss",
+            gear="Helmet",
+            set_name="DestructionSet",
+            rank="Epic",
+            level=90,
+            enhance=15,
+            main_type="Health",
+            main_val=2835,
+            substats=[
+                {"type": "AttackPercent", "value": 16, "rolls": 2},
+                {"type": "CriticalHitChancePercent", "value": 10, "rolls": 2},
+                {"type": "Speed", "value": 8, "rolls": 2},
+                {"type": "Attack", "value": 120, "rolls": 3},
+            ],
+        )
+        # 3) Weapon forbids Defense / DefensePercent
+        weapon_no_def = _make_item(
+            "mod-wpn-forbid-def",
+            gear="Weapon",
+            set_name="HealthSet",
+            rank="Epic",
+            level=90,
+            enhance=15,
+            main_type="Attack",
+            main_val=525,
+            substats=[
+                {"type": "HealthPercent", "value": 24, "rolls": 3},
+                {"type": "Speed", "value": 12, "rolls": 3},
+                {"type": "EffectivenessPercent", "value": 16, "rolls": 2},
+                {"type": "Attack", "value": 45, "rolls": 1},
+            ],
+        )
+        # 4) Armor forbids Attack / AttackPercent
+        armor_no_atk = _make_item(
+            "mod-armor-forbid-atk",
+            gear="Armor",
+            set_name="DestructionSet",
+            rank="Epic",
+            level=90,
+            enhance=15,
+            main_type="Defense",
+            main_val=310,
+            substats=[
+                {"type": "CriticalHitChancePercent", "value": 14, "rolls": 3},
+                {"type": "CriticalHitDamagePercent", "value": 20, "rolls": 3},
+                {"type": "Speed", "value": 10, "rolls": 2},
+                {"type": "Health", "value": 190, "rolls": 1},
+            ],
+        )
+        # 5) Already modified slot locks recommendation to that single slot
+        locked_mod_helm = _make_item(
+            "mod-locked-slot",
+            gear="Helmet",
+            set_name="SpeedSet",
+            rank="Epic",
+            level=90,
+            enhance=15,
+            main_type="Health",
+            main_val=2835,
+            substats=[
+                {"type": "AttackPercent", "value": 20, "rolls": 3},
+                {"type": "CriticalHitChancePercent", "value": 12, "rolls": 2},
+                {"type": "CriticalHitDamagePercent", "value": 5, "rolls": 1, "modified": True},
+                {"type": "Defense", "value": 35, "rolls": 1},
+            ],
+        )
+        # 6) Borderline Lv85+15 (ref_es=77.3 < 80) rescued from retire by high_mod_potential (post_mod_reforged_es >= 80)
+        mod_rescued_p15 = _make_item(
+            "mod-rescued-p15",
+            gear="Helmet",
+            set_name="SpeedSet",
+            rank="Epic",
+            level=85,
+            enhance=15,
+            main_type="Health",
+            main_val=2700,
+            substats=[
+                {"type": "AttackPercent", "value": 16, "rolls": 3},
+                {"type": "CriticalHitChancePercent", "value": 10, "rolls": 2},
+                {"type": "Speed", "value": 6, "rolls": 2},
+                {"type": "Attack", "value": 33, "rolls": 1},
+            ],
+        )
+
+        mp_opt = recommend_mod_gem(opt_helm)
+        self.assertTrue(mp_opt["recommended"])
+        self.assertTrue(mp_opt["high_mod_potential"])
+        self.assertEqual(mp_opt["tier"], "optimal")
+        self.assertEqual(mp_opt["source_stat"], "Attack")
+        self.assertEqual(mp_opt["source_rolls"], 1)
+        self.assertEqual(mp_opt["target_stat"], "CriticalHitDamagePercent")
+        self.assertGreater(mp_opt["post_mod_effective_gs"], mp_opt["pre_mod_effective_gs"])
+
+        mp_heavy = recommend_mod_gem(heavy_helm)
+        self.assertFalse(mp_heavy["recommended"])
+        self.assertEqual(mp_heavy["tier"], "heavy_loss")
+        self.assertIn("不建议洗", mp_heavy["warning"])
+
+        mp_wpn = recommend_mod_gem(weapon_no_def)
+        self.assertNotIn(mp_wpn["target_stat"], ("Defense", "DefensePercent"))
+
+        mp_arm = recommend_mod_gem(armor_no_atk)
+        self.assertTrue(mp_arm["recommended"])
+        self.assertNotIn(mp_arm["target_stat"], ("Attack", "AttackPercent"))
+
+        mp_lock = recommend_mod_gem(locked_mod_helm)
+        self.assertTrue(mp_lock["locked_to_modified_slot"])
+        self.assertEqual(mp_lock["modified_slot_index"], 2)
+        self.assertEqual(mp_lock["source_index"], 2)
+        self.assertEqual(mp_lock["source_stat"], "CriticalHitDamagePercent")
+
+        rep = evaluate_enhance_and_reforge(
+            [opt_helm, heavy_helm, weapon_no_def, armor_no_atk, locked_mod_helm, mod_rescued_p15],
+            self.catalog,
+            top_n=20,
+        )
+        self.assertIn("mod_candidates_top", rep)
+        self.assertGreaterEqual(rep["summary"]["mod_candidates_count"], 2)
+        mod_top_by_id = {x["id"]: x for x in rep["mod_candidates_top"]}
+        self.assertIn("mod-opt-helm", mod_top_by_id)
+        self.assertNotIn("mod-heavy-loss", mod_top_by_id)
+        self.assertEqual(mod_top_by_id["mod-opt-helm"]["source_stat"], "Attack")
+        self.assertEqual(mod_top_by_id["mod-opt-helm"]["target_stat"], "CriticalHitDamagePercent")
+        self.assertGreater(mod_top_by_id["mod-opt-helm"]["effective_gs_gain"], 0)
+        self.assertIn("mod_advice", mod_top_by_id["mod-opt-helm"])
+        # High-mod-potential borderline +15 is rescued from plus15_retire_top
+        retire_ids = {x["id"] for x in rep["plus15_retire_top"]}
+        self.assertNotIn("mod-rescued-p15", retire_ids)
+
+    def test_golden_cases_35_full_zero_drift_regression(self) -> None:
+        env_golden = os.environ.get("E7_GOLDEN_CASES_PATH", "").strip()
+        golden_path = Path(env_golden).expanduser() if env_golden else (Path(__file__).resolve().with_name("golden_cases.json"))
+        self.assertTrue(golden_path.is_file(), f"Missing golden_cases.json: {golden_path}")
+        payload = json.loads(golden_path.read_text(encoding="utf-8"))
+        cases = payload["cases"]
+        self.assertEqual(len(cases), 35)
+
+        for case in cases:
+            cid = case["id"]
+            with self.subTest(case=cid):
+                stage = case.get("stage", "mid_late")
+                set_counts = case.get("set_counts")
+                slot_set_counts = None
+                if case.get("slot_set_counts"):
+                    slot_set_counts = {tuple(k.split(":")): v for k, v in case["slot_set_counts"].items()}
+                res = evaluate_piece(
+                    case["item"],
+                    set_counts=set_counts,
+                    slot_set_counts=slot_set_counts,
+                    stage=stage,
+                )
+                exp = case["expected"]
+                if "verdict_prefix" in exp:
+                    self.assertTrue(
+                        res["verdict"].startswith(exp["verdict_prefix"]),
+                        f"{cid}: expected prefix {exp['verdict_prefix']}, got {res['verdict']}",
+                    )
+                for needle in exp.get("verdict_contains", []):
+                    self.assertIn(needle, res["verdict"], f"{cid}: missing {needle} in {res['verdict']}")
+                if "effective_level" in exp:
+                    self.assertEqual(res["effective_level"], exp["effective_level"])
+                if "es" in exp:
+                    self.assertAlmostEqual(res["es"], exp["es"], places=1)
+                if "gs" in exp:
+                    self.assertAlmostEqual(res["gs"], exp["gs"], places=1)
+                if "spd" in exp:
+                    self.assertEqual(res["spd"], exp["spd"])
+                if "scarcity" in exp:
+                    self.assertEqual(res["scarcity"], exp["scarcity"])
+                if "account_stage" in exp:
+                    self.assertEqual(res["account_stage"], exp["account_stage"])
+                for tag in exp.get("archetypes_include", []):
+                    self.assertTrue(
+                        any(tag in a for a in res["archetypes"]),
+                        f"{cid}: expected archetype {tag} in {res['archetypes']}",
+                    )
+                if "reforged_gs" in exp:
+                    self.assertAlmostEqual(res["reforged_gs"], exp["reforged_gs"], places=1)
+                if "reforged_es" in exp:
+                    self.assertAlmostEqual(res["reforged_es"], exp["reforged_es"], places=1)
+                if "reforged_spd" in exp:
+                    self.assertEqual(res["reforged_spd"], exp["reforged_spd"])
+                if "mod_gem" in exp:
+                    mp = res["mod_advice"]
+                    mexp = exp["mod_gem"]
+                    for field_key in (
+                        "recommended",
+                        "high_mod_potential",
+                        "locked_to_modified_slot",
+                        "modified_slot_index",
+                        "source_index",
+                        "source_stat",
+                        "source_rolls",
+                        "target_stat",
+                        "tier",
+                    ):
+                        if field_key in mexp:
+                            self.assertEqual(mp[field_key], mexp[field_key], f"{cid}.mod_gem.{field_key}")
+                    if "warning_contains" in mexp:
+                        self.assertIn(mexp["warning_contains"], mp["warning"])
+                    if "target_stat_not_in" in mexp:
+                        self.assertNotIn(mp["target_stat"], mexp["target_stat_not_in"])
+
+                # Cross-check batch evaluator (`evaluate_enhance_and_reforge`) parity on enhance < 15 cases
+                if int(case["item"].get("enhance", 0)) < 15 and "verdict_prefix" in exp:
+                    prof = build_account_profile([], catalog=self.catalog, stage_override=stage)
+                    if set_counts is not None:
+                        prof["calibrated"] = True
+                        prof["_set_counts"] = dict(set_counts)
+                        prof["_slot_set_counts"] = dict(slot_set_counts or {})
+                        if not slot_set_counts:
+                            # Mirror evaluate_piece when only set_counts is given: avoid slot_cnt=0 triggering scarce
+                            prof["_slot_set_counts"] = {
+                                (s, case["item"].get("gear", "")): max(3, int(c))
+                                for s, c in set_counts.items()
+                            }
+                    batch_item = dict(case["item"])
+                    batch_item.setdefault("id", cid)
+                    rep = evaluate_enhance_and_reforge(
+                        [batch_item],
+                        self.catalog,
+                        min_level=0,
+                        min_enhance=0,
+                        max_enhance=14,
+                        top_n=10,
+                        account_profile=prof,
+                    )
+                    in_spd = any(x["id"] == cid for x in rep["enhance_speed_top"])
+                    in_stop = any(x["id"] == cid for x in rep["enhance_stoploss_top"])
+                    in_mr = any(x["id"] == cid for x in rep["enhance_manual_review_top"])
+                    in_norm = any(x["id"] == cid for x in rep["enhance_normal_top"])
+                    if exp["verdict_prefix"] == "🔥":
+                        self.assertTrue(in_spd, f"{cid}: expected in enhance_speed_top")
+                        self.assertFalse(in_stop, f"{cid}: speed piece must not be in enhance_stoploss_top")
+                    elif exp["verdict_prefix"] == "❌":
+                        self.assertTrue(in_stop and not in_spd, f"{cid}: expected in enhance_stoploss_top")
+                    elif exp["verdict_prefix"] in ("✅", "💎"):
+                        self.assertTrue(in_norm, f"{cid}: expected in enhance_normal_top")
+                        self.assertFalse(in_stop)
+                    elif exp["verdict_prefix"] == "⚠️":
+                        self.assertTrue(in_mr or in_norm, f"{cid}: expected in manual_review or normal_top")
+                        self.assertFalse(in_stop)
 
 
 if __name__ == "__main__":

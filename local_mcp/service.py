@@ -1336,6 +1336,7 @@ class FribbelsService:
         include_equipped: bool = True,
         target_gs_reforged: int = 66,
         save_path: str | None = None,
+        rules_path: str | None = None,
     ) -> dict[str, Any]:
         extra_unknown_heroes: list[str] = []
         if save_path:
@@ -1368,6 +1369,7 @@ class FribbelsService:
             include_equipped=include_equipped,
             target_gs_reforged=target_gs_reforged,
             herodata_status=herodata_status,
+            rules_path=rules_path,
         )
 
     # ------------------------------------------------------------------

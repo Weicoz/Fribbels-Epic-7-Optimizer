@@ -1,0 +1,485 @@
+{
+  "_description": "《第七史诗》装备强化止损、账号成长自适应与游戏内自动整理单一规则真源（Single Source of Truth）。由 weicoz-epic-seven 维护，供 gear_eval.py、unified_driver.py、AutoEpicSeven 与 Fribbels MCP 零耦合共享。",
+  "rule_version": "2.1",
+  "game_baseline": "Origin-2026.12",
+  "last_verified": "2026-12-08",
+  "herodata_stale_days": 30,
+
+  "_comment_es_bonus_anchors": "按真实装备等级校准的主属性强化加分锚点，数组 6 项依次对应 +0/+3/+6/+9/+12/+15；低于 70 级按 max(0.45, lv/70) 缩放。",
+  "es_bonus_anchors": {
+    "70": [3.0, 6.0, 9.0, 12.5, 16.0, 20.0],
+    "78": [3.5, 7.0, 10.5, 14.0, 18.0, 22.5],
+    "85": [4.0, 8.0, 12.0, 16.0, 20.0, 25.0],
+    "88": [4.5, 8.5, 13.0, 17.5, 21.5, 26.5],
+    "90": [4.5, 9.0, 13.5, 18.0, 22.5, 27.5]
+  },
+  "es_below_70_min_scale": 0.45,
+
+  "_comment_gs_formula": "经典副词条 Gear Score (GS) 权重与 Lv85 等效固定值除数；估算游戏内 ES = GS + 主属性强化加分。",
+  "flat_gs_divisors": {
+    "Attack": 11.0,
+    "Health": 56.0,
+    "Defense": 6.0
+  },
+  "substat_gs_weights": {
+    "AttackPercent": 1.0,
+    "HealthPercent": 1.0,
+    "DefensePercent": 1.0,
+    "EffectivenessPercent": 1.0,
+    "EffectResistancePercent": 1.0,
+    "CriticalHitChancePercent": 1.6,
+    "CriticalHitDamagePercent": 1.14,
+    "Speed": 2.0
+  },
+
+  "_comment_reforge_lv90_gains": "Lv85 -> Lv90 重铸副词条增量表，键 1..6 对应 Fribbels rolls（含初始词条共 1..6 跳）。",
+  "reforge_lv90_gains": {
+    "AttackPercent":            {"1": 1, "2": 3, "3": 4, "4": 5, "5": 7, "6": 8},
+    "HealthPercent":            {"1": 1, "2": 3, "3": 4, "4": 5, "5": 7, "6": 8},
+    "DefensePercent":           {"1": 1, "2": 3, "3": 4, "4": 5, "5": 7, "6": 8},
+    "EffectivenessPercent":     {"1": 1, "2": 3, "3": 4, "4": 5, "5": 7, "6": 8},
+    "EffectResistancePercent":  {"1": 1, "2": 3, "3": 4, "4": 5, "5": 7, "6": 8},
+    "CriticalHitChancePercent": {"1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6},
+    "CriticalHitDamagePercent": {"1": 1, "2": 2, "3": 3, "4": 4, "5": 6, "6": 7},
+    "Speed":                    {"1": 0, "2": 1, "3": 2, "4": 3, "5": 4, "6": 4},
+    "Attack":                   {"1": 11, "2": 22, "3": 33, "4": 44, "5": 55, "6": 66},
+    "Health":                   {"1": 56, "2": 112, "3": 168, "4": 224, "5": 280, "6": 336},
+    "Defense":                  {"1": 9, "2": 18, "3": 27, "4": 36, "5": 45, "6": 54}
+  },
+
+  "_comment_sets": "官方套装中英映射、分类、扩展新套白名单、强攻主属冲突与稀缺度分档阈值；未在 zh 中的未来新套装自动归入 unknown 保护绝不误杀。",
+  "sets": {
+    "zh": {
+      "SpeedSet": "速度套",
+      "HealthSet": "生命套",
+      "CriticalSet": "暴击套",
+      "HitSet": "命中套",
+      "DestructionSet": "毁灭套",
+      "PenetrationSet": "穿透套",
+      "CounterSet": "反击套",
+      "AttackSet": "攻击套",
+      "LifestealSet": "吸血套",
+      "ResistSet": "抗性套",
+      "InjurySet": "伤痕套",
+      "TorrentSet": "激流套",
+      "ImmunitySet": "免疫套",
+      "DefenseSet": "防御套",
+      "RageSet": "愤怒套",
+      "ProtectionSet": "守护套",
+      "RevengeSet": "复仇套",
+      "UnitySet": "夹攻套",
+      "ReversalSet": "逆转套",
+      "RiposteSet": "反制套",
+      "FervorSet": "全力套",
+      "WeakeningSet": "弱化套",
+      "WarfareSet": "开战套",
+      "PursuitSet": "追击套"
+    },
+    "categories": {
+      "SpeedSet": "speed",
+      "HealthSet": "tank_support",
+      "CriticalSet": "offense",
+      "HitSet": "control",
+      "DestructionSet": "offense",
+      "PenetrationSet": "offense",
+      "CounterSet": "bruiser",
+      "AttackSet": "offense",
+      "LifestealSet": "bruiser",
+      "ResistSet": "tank_support",
+      "InjurySet": "bruiser",
+      "TorrentSet": "offense",
+      "ImmunitySet": "utility",
+      "DefenseSet": "tank_support",
+      "RageSet": "pve_special",
+      "ProtectionSet": "tank_support",
+      "RevengeSet": "extended",
+      "UnitySet": "extended",
+      "ReversalSet": "extended",
+      "RiposteSet": "extended",
+      "FervorSet": "extended",
+      "WeakeningSet": "extended",
+      "WarfareSet": "extended",
+      "PursuitSet": "extended"
+    },
+    "extended_whitelist": [
+      "FervorSet",
+      "WeakeningSet",
+      "ReversalSet",
+      "RiposteSet",
+      "RevengeSet",
+      "UnitySet"
+    ],
+    "pure_offense_conflict": [
+      "AttackSet",
+      "DestructionSet",
+      "PenetrationSet",
+      "FervorSet"
+    ],
+    "pure_offense_conflict_mains": [
+      "EffectResistancePercent",
+      "EffectivenessPercent"
+    ],
+    "torrent_conflict_mains": [
+      "HealthPercent",
+      "DefensePercent"
+    ],
+    "relaxed_plus0": [
+      "ImmunitySet",
+      "TorrentSet",
+      "PenetrationSet"
+    ],
+    "default_scarce": [
+      "ImmunitySet",
+      "TorrentSet",
+      "PenetrationSet",
+      "RageSet",
+      "InjurySet",
+      "ProtectionSet",
+      "DefenseSet",
+      "WarfareSet",
+      "PursuitSet",
+      "FervorSet",
+      "WeakeningSet",
+      "ReversalSet",
+      "RiposteSet",
+      "RevengeSet",
+      "UnitySet"
+    ],
+    "scarcity_cuts": {
+      "scarce_set_total": 30,
+      "scarce_slot_set": 2,
+      "abundant_set_total": 100,
+      "scarce_yellow_tolerance": 1.0
+    }
+  },
+
+  "_comment_cohesive_clusters": "11 个同向协同词条簇与纯辅助 4 件套（+0 禁止因命中+抗性一票否决，仅 +6 及以上双跳分叉才止损）。",
+  "cohesive_clusters": [
+    {
+      "id": "pure_dps",
+      "name": "纯输出",
+      "stats": ["AttackPercent", "CriticalHitChancePercent", "CriticalHitDamagePercent", "Speed"]
+    },
+    {
+      "id": "hp_crit_bruiser",
+      "name": "血核双暴",
+      "stats": ["HealthPercent", "CriticalHitChancePercent", "CriticalHitDamagePercent", "Speed"]
+    },
+    {
+      "id": "def_crit_bruiser",
+      "name": "防核双暴",
+      "stats": ["DefensePercent", "CriticalHitChancePercent", "CriticalHitDamagePercent", "Speed"]
+    },
+    {
+      "id": "pen_cd_atk_hp_spd",
+      "name": "穿透爆伤满跳链（攻%/血%/速）",
+      "stats": ["CriticalHitDamagePercent", "AttackPercent", "HealthPercent", "Speed"]
+    },
+    {
+      "id": "hp_def_crit_bruiser",
+      "name": "血防双暴战士（防%穿透戒等）",
+      "stats": ["DefensePercent", "HealthPercent", "CriticalHitChancePercent", "CriticalHitDamagePercent", "Speed"]
+    },
+    {
+      "id": "no_crit_atk_bruiser",
+      "name": "无暴攻肉",
+      "stats": ["AttackPercent", "HealthPercent", "DefensePercent", "Speed"]
+    },
+    {
+      "id": "no_crit_high_res_bruiser",
+      "name": "无暴高抗攻肉",
+      "stats": ["AttackPercent", "HealthPercent", "DefensePercent", "EffectResistancePercent", "Speed"]
+    },
+    {
+      "id": "eff_support",
+      "name": "控场/命中辅助",
+      "stats": ["HealthPercent", "DefensePercent", "Speed", "EffectivenessPercent"]
+    },
+    {
+      "id": "res_healer_tank",
+      "name": "抗性奶/坦克",
+      "stats": ["HealthPercent", "DefensePercent", "Speed", "EffectResistancePercent"]
+    },
+    {
+      "id": "eff_detonate_dps",
+      "name": "命中引爆/Debuff输出",
+      "stats": ["AttackPercent", "EffectivenessPercent", "Speed"]
+    },
+    {
+      "id": "eff_atk_hp_spd_boots",
+      "name": "控场/引爆速度鞋（命中+攻%+血%）",
+      "stats": ["AttackPercent", "HealthPercent", "EffectivenessPercent", "Speed"]
+    }
+  ],
+  "pure_support_quartet": [
+    "HealthPercent",
+    "DefensePercent",
+    "EffectivenessPercent",
+    "EffectResistancePercent"
+  ],
+
+  "_comment_stage_thresholds": "轨道 A（常规高分协同装）各阶段绿灯/黄灯估算 ES 阈值；品质判断严格优先于等级判断。",
+  "stage_thresholds": {
+    "heroic": {
+      "green":  {"0": 22.0, "3": 32.0, "6": 43.0, "9": 54.0, "12": 66.0, "15": 80.0},
+      "yellow": {"0": 22.0, "3": 32.0, "6": 43.0, "9": 54.0, "12": 66.0, "15": 78.0}
+    },
+    "epic_88_plus": {
+      "green":  {"0": 29.0, "3": 40.0, "6": 52.0, "9": 64.0, "12": 76.0, "15": 90.0},
+      "yellow": {"0": 27.0, "3": 37.0, "6": 48.0, "9": 60.0, "12": 72.0, "15": 84.0}
+    },
+    "epic_85": {
+      "plus0_base": {
+        "relaxed_or_speed_boots": 25.0,
+        "synergy": 26.0,
+        "no_synergy": 28.0,
+        "single_flat": 28.0
+      },
+      "green":  {"3": 38.0, "6": 49.0, "9": 60.0, "12": 71.0, "15": 85.0},
+      "yellow": {"3": 35.0, "6": 45.0, "9": 56.0, "12": 67.0, "15": 80.0}
+    }
+  },
+
+  "_comment_track_b_speed_rules": "轨道 B（赌一速防误杀）规则：所有鞋子均不进轨道 B；v2.1 实盘边界修复：+9 非鞋紫装（衣/链/戒）下调至 >=12 速（+12 开第 4 条维持 >=12 速），与全非鞋 +9 >=12 速保护口径一致，避免 12 速紫项链差 1 跳即 16-18 速被误杀。",
+  "track_b_speed_rules": {
+    "exclude_slots": ["Boots"],
+    "plus0": {
+      "lv84_or_lower_min_spd": 4,
+      "epic_wh_min_spd": 3,
+      "epic_wh_dual_flat_min_spd": 4,
+      "heroic_wh_min_spd": 3,
+      "epic_other_min_spd": 4,
+      "epic_other_3spd_high_es": {
+        "min_spd": 3,
+        "max_flat_subs": 1,
+        "base_es_cut": 28.0
+      },
+      "heroic_other_min_spd": 4
+    },
+    "flat_right": {
+      "plus0_min_spd": 4,
+      "plus3_min_spd": 6,
+      "plus3_min_rolls": 2,
+      "plus6_speed_set_min_spd": 8,
+      "plus6_other_set_min_spd": 9,
+      "plus9_hard_protect_min_spd": 11,
+      "plus12_hard_protect_min_spd": 13,
+      "plus15_hard_protect_min_spd": 15
+    },
+    "mid_stages": {
+      "epic_speed_set": {"3": 6, "6": 8, "9": 10, "12": 12, "15": 15},
+      "epic_other_set": {"3": 7, "6": 10, "9": 12, "12": 14, "15": 16},
+      "heroic_wh":      {"3": 6, "6": 9, "9": 12, "12": 12, "15": 14},
+      "heroic_other":   {"3": 7, "6": 11, "9": 12, "12": 12, "15": 15}
+    }
+  },
+
+  "_comment_k_archetypes": "K1-K8 跨界与未来角色保底精确阈值：K1-K7 必须同时满足阶段>=+6、黄灯ES、套装/主属兼容、无命抗分叉与核心单条阈值；仅 K8 允许无视黄灯分直接保底。",
+  "k_archetypes": {
+    "common": {
+      "min_stage": 6,
+      "require_yellow_es": true,
+      "core_cuts": {"6": 12.0, "9": 16.0, "12": 20.0, "15": 20.0}
+    },
+    "K1": {
+      "label": "K1必暴核(午时戏水芙兰/暗扇/暗肯)",
+      "cr_must_be_zero": true,
+      "sum_min_base": 22.0,
+      "sum_min_core_offset": 6.0,
+      "excluded_sets": ["CriticalSet"],
+      "excluded_right_mains": ["CriticalHitChancePercent", "EffectResistancePercent", "EffectivenessPercent"]
+    },
+    "K2": {
+      "label": "K2无暴攻核/引爆(镇魂萝安纳/南国伊赛丽亚/烈焰卡瓦朱)",
+      "cr_must_be_zero": true,
+      "cd_must_be_zero": true,
+      "support_sum_min": 18.0,
+      "excluded_sets": ["CriticalSet", "DestructionSet"],
+      "excluded_right_mains": ["CriticalHitChancePercent", "CriticalHitDamagePercent"]
+    },
+    "K3": {
+      "label": "K3血核双暴(赫尔赛蒂/小泡芙/魔勒/末日萝菲)",
+      "atk_must_be_zero": true,
+      "crit_score_min": 16.0,
+      "excluded_sets": ["AttackSet", "TorrentSet"],
+      "excluded_right_mains": ["AttackPercent", "EffectResistancePercent", "EffectivenessPercent"]
+    },
+    "K4": {
+      "label": "K4防核体系(深渊优芬妮/狮心王/艾莉雅)",
+      "crit_score_min": 16.0,
+      "tank_sum_min": 18.0,
+      "excluded_sets": ["AttackSet", "TorrentSet"],
+      "excluded_right_mains": ["AttackPercent", "EffectivenessPercent"],
+      "tank_only_excluded_right_mains": ["CriticalHitChancePercent", "CriticalHitDamagePercent"]
+    },
+    "K5": {
+      "label": "K5命中输出(智武/佛里蒂丝/水扇/暗飞剑)",
+      "min_spd": 6.0,
+      "min_atk": 12.0,
+      "min_crit_score": 14.0,
+      "excluded_sets": ["ResistSet"],
+      "excluded_right_mains": ["EffectResistancePercent"]
+    },
+    "K6": {
+      "label": "K6抗性反手(暗肯/艾莉雅/不灭悟空/光瑞儿/海香璐璐卡)",
+      "secondary_min": 12.0,
+      "secondary_stats": ["AttackPercent", "DefensePercent", "HealthPercent", "CriticalHitDamagePercent"],
+      "excluded_sets": ["HitSet", "WeakeningSet", "TorrentSet"],
+      "excluded_right_mains": ["EffectivenessPercent"]
+    },
+    "K7": {
+      "label": "K7输出套全肉散件(赫尔赛蒂/小小赛娜/龙伴赛娜)",
+      "allowed_sets": ["DestructionSet", "CriticalSet", "PenetrationSet", "AttackSet", "TorrentSet", "FervorSet"],
+      "bulk_sum_min": 26.0,
+      "allowed_right_mains": ["HealthPercent", "DefensePercent", "Speed", "CriticalHitDamagePercent", "CriticalHitChancePercent"]
+    },
+    "K8": {
+      "label": "K8单条极值怪(未来特化神散件)",
+      "bypass_yellow_es": true,
+      "thresholds_le_9": {"pct": 28.0, "cd": 24.0, "cr": 18.0, "spd": 16.0},
+      "thresholds_gt_9": {"pct": 32.0, "cd": 28.0, "cr": 22.0, "spd": 17.0}
+    }
+  },
+
+  "_comment_account_stages": "账号成长三档（early/mid_late/endgame）判定规则、动态校准阈值与每档推荐的游戏内自动整理/AutoEpicSeven RepeatCombat 安全参数。",
+  "account_stages": {
+    "classification": {
+      "early": {
+        "lv90_lt": 50,
+        "lv85_plus_p15_lt": 80,
+        "low_median_gs_lt": 56.0,
+        "low_median_lv90_lt": 100
+      },
+      "endgame": {
+        "high_lv90_ge": 500,
+        "high_median_gs_ge": 66.0,
+        "very_high_lv90_ge": 700,
+        "very_high_median_gs_ge": 64.0
+      }
+    },
+    "slot_top5_calibration": {
+      "bins": [
+        {"max_fifth": 15, "protect_spd": 12},
+        {"max_fifth": 18, "protect_spd": 13},
+        {"max_fifth": 20, "protect_spd": 14}
+      ],
+      "above_max_protect_spd": 15,
+      "boots_early_protect_spd": 12,
+      "boots_default_protect_spd": 13
+    },
+    "stages": {
+      "early": {
+        "label_zh": "前中期",
+        "reforge_cull_es": 74.0,
+        "plus0_strictness_delta": -1.0,
+        "default_slot_spd_protect": {
+          "Weapon": 12,
+          "Helmet": 12,
+          "Armor": 12,
+          "Necklace": 12,
+          "Ring": 12,
+          "Boots": 12
+        },
+        "auto_arrange": {
+          "action": "extract",
+          "max_score": 24,
+          "heroic_spd_filter": true,
+          "heroic_spd": 3,
+          "epic_spd_filter": true,
+          "epic_spd": 3,
+          "flat_right": false,
+          "skip_otherworld": true
+        }
+      },
+      "mid_late": {
+        "label_zh": "中后期",
+        "reforge_cull_es": 80.0,
+        "plus0_strictness_delta": 0.0,
+        "default_slot_spd_protect": {
+          "Weapon": 12,
+          "Helmet": 12,
+          "Armor": 13,
+          "Necklace": 13,
+          "Ring": 13,
+          "Boots": 13
+        },
+        "auto_arrange": {
+          "action": "extract",
+          "max_score": 24,
+          "heroic_spd_filter": true,
+          "heroic_spd": 3,
+          "epic_spd_filter": true,
+          "epic_spd": 3,
+          "flat_right": false,
+          "skip_otherworld": true
+        }
+      },
+      "endgame": {
+        "label_zh": "大后期",
+        "reforge_cull_es": 84.0,
+        "plus0_strictness_delta": 1.0,
+        "default_slot_spd_protect": {
+          "Weapon": 13,
+          "Helmet": 13,
+          "Armor": 14,
+          "Necklace": 14,
+          "Ring": 14,
+          "Boots": 13
+        },
+        "auto_arrange": {
+          "action": "extract",
+          "max_score": 26,
+          "heroic_spd_filter": true,
+          "heroic_spd": 4,
+          "epic_spd_filter": true,
+          "epic_spd": 3,
+          "flat_right": false,
+          "skip_otherworld": true
+        }
+      }
+    }
+  },
+
+  "_comment_mod_gem": "上级变换石（Greater Mod Gem）权威规则：覆盖 Lv85重铸/Lv88/Lv90 按跳数 rolls=1..5 数值区间（与 Fribbels reforged.greater 零漂移对齐）、部位禁区（武器禁防/防%、衣服禁攻/攻%）、主/副词条唯一性约束与跳数折损分级。",
+  "mod_gem": {
+    "greater_ranges": {
+      "AttackPercent":            {"1": [5, 9],     "2": [10, 14],  "3": [14, 18],  "4": [18, 22],  "5": [22, 25]},
+      "HealthPercent":            {"1": [5, 9],     "2": [10, 14],  "3": [14, 18],  "4": [18, 22],  "5": [22, 25]},
+      "DefensePercent":           {"1": [5, 9],     "2": [10, 14],  "3": [14, 18],  "4": [18, 22],  "5": [22, 25]},
+      "EffectivenessPercent":     {"1": [5, 9],     "2": [10, 14],  "3": [14, 18],  "4": [18, 22],  "5": [22, 25]},
+      "EffectResistancePercent":  {"1": [5, 9],     "2": [10, 14],  "3": [14, 18],  "4": [18, 22],  "5": [22, 25]},
+      "CriticalHitChancePercent": {"1": [3, 5],     "2": [5, 8],    "3": [8, 11],   "4": [11, 14],  "5": [14, 16]},
+      "CriticalHitDamagePercent": {"1": [5, 8],     "2": [8, 11],   "3": [11, 15],  "4": [15, 19],  "5": [19, 22]},
+      "Speed":                    {"1": [2, 4],     "2": [4, 6],    "3": [6, 8],    "4": [8, 11],   "5": [10, 13]},
+      "Attack":                   {"1": [44, 58],   "2": [72, 99],  "3": [101, 134],"4": [123, 153],"5": [149, 184]},
+      "Health":                   {"1": [214, 259], "2": [347, 448],"3": [490, 590],"4": [602, 685],"5": [715, 858]},
+      "Defense":                  {"1": [37, 44],   "2": [50, 79],  "3": [78, 103], "4": [96, 116], "5": [118, 142]}
+    },
+    "slot_forbidden_stats": {
+      "Weapon": ["Defense", "DefensePercent"],
+      "Armor": ["Attack", "AttackPercent"]
+    },
+    "roll_efficiency_tiers": {
+      "1": {
+        "tier": "optimal",
+        "recommended": true,
+        "label": "极佳（无折损/净赚有效分）"
+      },
+      "2": {
+        "tier": "acceptable_high_value",
+        "recommended": true,
+        "min_gs_for_roll2": 58.0,
+        "min_spd_for_roll2": 14,
+        "label": "轻折损（仅高分/高速主力件推荐）"
+      },
+      "3": {
+        "tier": "heavy_loss",
+        "recommended": false,
+        "label": "折损极大（不建议洗）"
+      }
+    },
+    "expected_roll_quality": 0.75,
+    "min_p15_gs_for_top_list": 55.0,
+    "min_p15_spd_for_top_list": 13
+  }
+}

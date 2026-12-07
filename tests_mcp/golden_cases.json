@@ -1,0 +1,877 @@
+{
+  "schema_version": "1.0",
+  "rule_version": "2.1",
+  "game_baseline": "Origin-2026.12",
+  "last_verified": "2026-12-08",
+  "_description": "跨仓共享脱敏黄金回归夹具（供 weicoz-skills 与 Fribbels-Epic-7-Optimizer 共同校验 0 漂移）。全部装备均为虚拟脱敏数据，零个人路径与账号 ID。",
+  "cases": [
+    {
+      "id": "G01_esh1_origin_gift_lv78",
+      "category": "v2.1_level_fix",
+      "description": "Origin esh1_* 赠装标称 Lv56 实为 Lv78 主属档（40速鞋），应校准为 effective_level=78",
+      "stage": "mid_late",
+      "item": {
+        "code": "esh1_gift_01",
+        "level": 56,
+        "rank": "Epic",
+        "enhance": 15,
+        "set": "SpeedSet",
+        "gear": "Boots",
+        "main": {"type": "Speed", "value": 40},
+        "substats": [
+          {"type": "AttackPercent", "value": 18},
+          {"type": "CriticalHitChancePercent", "value": 10},
+          {"type": "CriticalHitDamagePercent", "value": 12},
+          {"type": "Speed", "value": 6}
+        ]
+      },
+      "expected": {
+        "effective_level": 78,
+        "gs": 59.7,
+        "es": 82.2,
+        "verdict_prefix": "⚠️"
+      }
+    },
+    {
+      "id": "G02_low_rank_blue_stoploss",
+      "category": "v2.1_quality_gate",
+      "description": "品质优先于等级：Lv88 蓝装即使带 4 速也直接止损",
+      "stage": "mid_late",
+      "item": {
+        "level": 88,
+        "rank": "Rare",
+        "enhance": 0,
+        "set": "SpeedSet",
+        "gear": "Weapon",
+        "main": {"type": "Attack", "value": 100},
+        "substats": [
+          {"type": "Speed", "value": 4},
+          {"type": "AttackPercent", "value": 8},
+          {"type": "CriticalHitChancePercent", "value": 5}
+        ]
+      },
+      "expected": {
+        "verdict_prefix": "❌",
+        "verdict_contains": ["品质为蓝装"]
+      }
+    },
+    {
+      "id": "G03_lv88_heroic_quality_first",
+      "category": "v2.1_quality_gate",
+      "description": "Lv88 紫装 +0 0固值3条同向协同（ES=26.3）应走紫装 22 线绿灯，不误走 Lv88 红 29 线",
+      "stage": "mid_late",
+      "item": {
+        "level": 88,
+        "rank": "Heroic",
+        "enhance": 0,
+        "set": "SpeedSet",
+        "gear": "Weapon",
+        "main": {"type": "Attack", "value": 100},
+        "substats": [
+          {"type": "AttackPercent", "value": 7},
+          {"type": "CriticalHitChancePercent", "value": 5},
+          {"type": "CriticalHitDamagePercent", "value": 6}
+        ]
+      },
+      "expected": {
+        "es": 26.3,
+        "verdict_prefix": "✅"
+      }
+    },
+    {
+      "id": "G04_lv80_wip_p12_stoploss",
+      "category": "v2.1_level_gate",
+      "description": "v2.1 修 4：<=Lv84 半成品 (+12) 非高跳赌速一律止损",
+      "stage": "mid_late",
+      "item": {
+        "level": 80,
+        "rank": "Epic",
+        "enhance": 12,
+        "set": "HealthSet",
+        "gear": "Weapon",
+        "main": {"type": "Attack", "value": 300},
+        "substats": [
+          {"type": "HealthPercent", "value": 15},
+          {"type": "Speed", "value": 6},
+          {"type": "CriticalHitChancePercent", "value": 13},
+          {"type": "EffectResistancePercent", "value": 13}
+        ]
+      },
+      "expected": {
+        "verdict_prefix": "❌",
+        "verdict_contains": ["Lv80<=84"]
+      }
+    },
+    {
+      "id": "G05_boots_non_speed_never_track_b",
+      "category": "track_b",
+      "description": "所有鞋子（即使攻击%主属带 4 速）绝不进轨道 B 赌速",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 0,
+        "set": "SpeedSet",
+        "gear": "Boots",
+        "main": {"type": "AttackPercent", "value": 12},
+        "substats": [
+          {"type": "Speed", "value": 4},
+          {"type": "EffectivenessPercent", "value": 4},
+          {"type": "EffectResistancePercent", "value": 4},
+          {"type": "Defense", "value": 24}
+        ]
+      },
+      "expected": {
+        "verdict_prefix": "❌"
+      }
+    },
+    {
+      "id": "G06_track_b_heroic_p9_12spd_necklace_protected",
+      "category": "track_b_p9_fix",
+      "description": "v2.1 实盘边界修复：+9 紫暴击套项链 12 速仅差 1 跳即 16-18 速，轨道 B 必须保护不再误杀",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Heroic",
+        "enhance": 9,
+        "set": "CriticalSet",
+        "gear": "Necklace",
+        "main": {"type": "CriticalHitDamagePercent", "value": 40},
+        "substats": [
+          {"type": "Speed", "value": 12, "rolls": 4},
+          {"type": "AttackPercent", "value": 7, "rolls": 1},
+          {"type": "HealthPercent", "value": 6, "rolls": 1}
+        ]
+      },
+      "expected": {
+        "spd": 12,
+        "verdict_prefix": "🔥",
+        "verdict_contains": ["赌速达标", "+9红线12速"]
+      }
+    },
+    {
+      "id": "G07_track_b_heroic_p12_12spd_necklace_protected",
+      "category": "track_b_p9_fix",
+      "description": "v2.1 实盘边界修复延续：+12 紫装开第 4 条副词条无法加防/增速，维持 12 速继续保护冲 +15",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Heroic",
+        "enhance": 12,
+        "set": "CriticalSet",
+        "gear": "Necklace",
+        "main": {"type": "CriticalHitDamagePercent", "value": 50},
+        "substats": [
+          {"type": "Speed", "value": 12, "rolls": 4},
+          {"type": "AttackPercent", "value": 7, "rolls": 1},
+          {"type": "HealthPercent", "value": 6, "rolls": 1},
+          {"type": "DefensePercent", "value": 6, "rolls": 1}
+        ]
+      },
+      "expected": {
+        "spd": 12,
+        "verdict_prefix": "🔥",
+        "verdict_contains": ["赌速达标", "+12红线12速"]
+      }
+    },
+    {
+      "id": "G08_track_b_3spd_inversion_low_speed_set_stoploss",
+      "category": "track_b_deinversion",
+      "description": "v2.1 解倒挂：27.5 ES 低分单固速度套 3 速链不再被轨道 B 误留",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 0,
+        "set": "SpeedSet",
+        "gear": "Necklace",
+        "main": {"type": "CriticalHitDamagePercent", "value": 13},
+        "substats": [
+          {"type": "AttackPercent", "value": 6},
+          {"type": "EffectResistancePercent", "value": 8},
+          {"type": "Speed", "value": 3},
+          {"type": "Health", "value": 195}
+        ]
+      },
+      "expected": {
+        "es": 27.5,
+        "verdict_prefix": "❌"
+      }
+    },
+    {
+      "id": "G09_track_b_3spd_high_es_pen_necklace_rescued",
+      "category": "track_b_deinversion",
+      "description": "v2.1 解倒挂：31.3 ES 高分穿透爆伤链（<=1固值且3速）正常进赌速观察",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 0,
+        "set": "PenetrationSet",
+        "gear": "Necklace",
+        "main": {"type": "CriticalHitDamagePercent", "value": 13},
+        "substats": [
+          {"type": "AttackPercent", "value": 8},
+          {"type": "HealthPercent", "value": 8},
+          {"type": "Speed", "value": 3},
+          {"type": "Defense", "value": 32}
+        ]
+      },
+      "expected": {
+        "es": 31.3,
+        "verdict_prefix": "🔥",
+        "verdict_contains": ["3速高分观察"]
+      }
+    },
+    {
+      "id": "G10_single_flat_p0_below_28_stoploss",
+      "category": "v2.1_single_flat",
+      "description": "单固定值 85 红 +0 即使在免疫速鞋（常规25绿线）下，ES<28.0 仍严格拦截",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 0,
+        "set": "ImmunitySet",
+        "gear": "Boots",
+        "main": {"type": "Speed", "value": 8},
+        "substats": [
+          {"type": "AttackPercent", "value": 6},
+          {"type": "HealthPercent", "value": 6},
+          {"type": "EffectivenessPercent", "value": 6},
+          {"type": "Attack", "value": 44}
+        ]
+      },
+      "expected": {
+        "es": 26.0,
+        "verdict_prefix": "❌",
+        "verdict_contains": ["单固门槛28.0"]
+      }
+    },
+    {
+      "id": "G11_single_flat_p9_zero_roll_pen_ring_pass",
+      "category": "v2.1_single_flat",
+      "description": "v2.1 阶段解耦：单固定值 85 红 +9（固攻 0 跳 rolls=1）过绿线应放行",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 9,
+        "set": "PenetrationSet",
+        "gear": "Ring",
+        "main": {"type": "DefensePercent", "value": 36},
+        "substats": [
+          {"type": "CriticalHitChancePercent", "value": 10, "rolls": 2},
+          {"type": "HealthPercent", "value": 18, "rolls": 3},
+          {"type": "Speed", "value": 4, "rolls": 1},
+          {"type": "Attack", "value": 45, "rolls": 1}
+        ]
+      },
+      "expected": {
+        "verdict_prefix": "✅"
+      }
+    },
+    {
+      "id": "G12_single_flat_p9_rolled_stoploss",
+      "category": "v2.1_single_flat",
+      "description": "单固定值 85 红 +9 固定值已吸收跳数 (rolls>=2) 立即止损",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 9,
+        "set": "SpeedSet",
+        "gear": "Ring",
+        "main": {"type": "AttackPercent", "value": 36},
+        "substats": [
+          {"type": "CriticalHitChancePercent", "value": 10, "rolls": 2},
+          {"type": "CriticalHitDamagePercent", "value": 14, "rolls": 2},
+          {"type": "Speed", "value": 4, "rolls": 1},
+          {"type": "Attack", "value": 80, "rolls": 2}
+        ]
+      },
+      "expected": {
+        "verdict_prefix": "❌",
+        "verdict_contains": ["rolls=2"]
+      }
+    },
+    {
+      "id": "G13_zero_flat_uncohesive_abundant_stoploss",
+      "category": "v2.1_synergy",
+      "description": "无固定值四不像在富余速度套 (200件) 直接止损",
+      "stage": "mid_late",
+      "set_counts": {"SpeedSet": 200},
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 0,
+        "set": "SpeedSet",
+        "gear": "Boots",
+        "main": {"type": "Speed", "value": 8},
+        "substats": [
+          {"type": "EffectivenessPercent", "value": 6},
+          {"type": "EffectResistancePercent", "value": 6},
+          {"type": "AttackPercent", "value": 7},
+          {"type": "CriticalHitChancePercent", "value": 5}
+        ]
+      },
+      "expected": {
+        "scarcity": "abundant",
+        "verdict_prefix": "❌",
+        "verdict_contains": ["四不像"]
+      }
+    },
+    {
+      "id": "G14_eff_res_p0_pure_support_keep",
+      "category": "v2.1_eff_res",
+      "description": "禁止 +0 命中+抗性一票否决：纯辅助 血%+防%+命%+抗% 应保留绿灯",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 0,
+        "set": "HealthSet",
+        "gear": "Armor",
+        "main": {"type": "Defense", "value": 60},
+        "substats": [
+          {"type": "HealthPercent", "value": 6},
+          {"type": "DefensePercent", "value": 6},
+          {"type": "EffectivenessPercent", "value": 5},
+          {"type": "EffectResistancePercent", "value": 5}
+        ]
+      },
+      "expected": {
+        "es": 26.0,
+        "verdict_prefix": "✅"
+      }
+    },
+    {
+      "id": "G15_eff_res_p6_fork_stoploss",
+      "category": "v2.1_eff_res",
+      "description": "+6 及以上命中与抗性双向均有跳点 (rolls>=2) 触发分叉止损",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 6,
+        "set": "HealthSet",
+        "gear": "Armor",
+        "main": {"type": "Defense", "value": 150},
+        "substats": [
+          {"type": "HealthPercent", "value": 8, "rolls": 1},
+          {"type": "DefensePercent", "value": 8, "rolls": 1},
+          {"type": "EffectivenessPercent", "value": 14, "rolls": 2},
+          {"type": "EffectResistancePercent", "value": 13, "rolls": 2}
+        ]
+      },
+      "expected": {
+        "verdict_prefix": "❌",
+        "verdict_contains": ["双向分叉"]
+      }
+    },
+    {
+      "id": "G16_scarce_set_rage_p9_rescue",
+      "category": "v2.1_dynamic_scarcity",
+      "description": "稀缺套保护：愤怒套紫武 +9（ES=53.7，距黄线 54.0 差 0.3）在全号仅 8 件时降级为稀缺套人工确认",
+      "stage": "mid_late",
+      "set_counts": {"RageSet": 8},
+      "item": {
+        "level": 85,
+        "rank": "Heroic",
+        "enhance": 9,
+        "set": "RageSet",
+        "gear": "Weapon",
+        "main": {"type": "Attack", "value": 300},
+        "substats": [
+          {"type": "Speed", "value": 7.0, "rolls": 2},
+          {"type": "CriticalHitDamagePercent", "value": 11.0, "rolls": 2},
+          {"type": "CriticalHitChancePercent", "value": 7.0, "rolls": 2}
+        ]
+      },
+      "expected": {
+        "es": 53.7,
+        "scarcity": "scarce",
+        "verdict_prefix": "⚠️",
+        "verdict_contains": ["稀缺套人工确认"]
+      }
+    },
+    {
+      "id": "G17_reforge_lv90_pen_boots_es",
+      "category": "v2.1_reforge",
+      "description": "Lv85+15 穿透速鞋按 rolls 预估重铸 Lv90 后达 88.4 ES，受保护不误淘汰",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 15,
+        "set": "PenetrationSet",
+        "gear": "Boots",
+        "main": {"type": "Speed", "value": 40},
+        "substats": [
+          {"type": "CriticalHitDamagePercent", "value": 11.0, "rolls": 2},
+          {"type": "EffectResistancePercent", "value": 17.0, "rolls": 3},
+          {"type": "HealthPercent", "value": 13.0, "rolls": 2},
+          {"type": "Health", "value": 394.0, "rolls": 2}
+        ]
+      },
+      "expected": {
+        "reforged_gs": 60.9,
+        "reforged_es": 88.4,
+        "reforged_spd": 0
+      }
+    },
+    {
+      "id": "G18_k1_guaranteed_crit_p12",
+      "category": "k_archetypes",
+      "description": "K1 必暴核：+12 毁灭套武器 0 暴击、攻%>=20、攻+爆伤>=26，黄灯跨界保留",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 12,
+        "set": "DestructionSet",
+        "gear": "Weapon",
+        "main": {"type": "Attack", "value": 400},
+        "substats": [
+          {"type": "AttackPercent", "value": 20},
+          {"type": "CriticalHitDamagePercent", "value": 16},
+          {"type": "HealthPercent", "value": 5},
+          {"type": "DefensePercent", "value": 4}
+        ]
+      },
+      "expected": {
+        "verdict_prefix": "💎",
+        "archetypes_include": ["K1"]
+      }
+    },
+    {
+      "id": "G19_k2_no_crit_detonate_p9",
+      "category": "k_archetypes",
+      "description": "K2 无暴攻核/引爆：+9 攻击套武器 0 双暴、攻%>=16、肉/命/速辅助>=18，黄灯跨界保留",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 9,
+        "set": "AttackSet",
+        "gear": "Weapon",
+        "main": {"type": "Attack", "value": 300},
+        "substats": [
+          {"type": "AttackPercent", "value": 18},
+          {"type": "HealthPercent", "value": 12},
+          {"type": "EffectivenessPercent", "value": 11},
+          {"type": "Speed", "value": 0}
+        ]
+      },
+      "expected": {
+        "verdict_prefix": "💎",
+        "archetypes_include": ["K2"]
+      }
+    },
+    {
+      "id": "G20_k3_hp_crit_bruiser_p9",
+      "category": "k_archetypes",
+      "description": "K3 血核双暴：+9 反击套衣服 0 攻击%、血%>=16、双暴分>=16，黄灯跨界保留",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 9,
+        "set": "CounterSet",
+        "gear": "Armor",
+        "main": {"type": "Defense", "value": 200},
+        "substats": [
+          {"type": "HealthPercent", "value": 18},
+          {"type": "CriticalHitChancePercent", "value": 8},
+          {"type": "CriticalHitDamagePercent", "value": 9},
+          {"type": "DefensePercent", "value": 0}
+        ]
+      },
+      "expected": {
+        "verdict_prefix": "💎",
+        "archetypes_include": ["K3"]
+      }
+    },
+    {
+      "id": "G21_k4_def_core_p9",
+      "category": "k_archetypes",
+      "description": "K4 防核体系：+9 吸血套衣服 防%>=16、血%+抗%>=18，黄灯跨界保留",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 9,
+        "set": "LifestealSet",
+        "gear": "Armor",
+        "main": {"type": "Defense", "value": 200},
+        "substats": [
+          {"type": "DefensePercent", "value": 18},
+          {"type": "HealthPercent", "value": 12},
+          {"type": "EffectResistancePercent", "value": 11},
+          {"type": "Speed", "value": 0}
+        ]
+      },
+      "expected": {
+        "verdict_prefix": "💎",
+        "archetypes_include": ["K4"]
+      }
+    },
+    {
+      "id": "G22_k5_eff_dps_p9",
+      "category": "k_archetypes",
+      "description": "K5 命中输出：+9 命中套武器 命中%>=16 且速>=6，黄灯跨界保留",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 9,
+        "set": "HitSet",
+        "gear": "Weapon",
+        "main": {"type": "Attack", "value": 300},
+        "substats": [
+          {"type": "EffectivenessPercent", "value": 18},
+          {"type": "Speed", "value": 6},
+          {"type": "AttackPercent", "value": 11},
+          {"type": "HealthPercent", "value": 0}
+        ]
+      },
+      "expected": {
+        "verdict_prefix": "💎",
+        "archetypes_include": ["K5"]
+      }
+    },
+    {
+      "id": "G23_k6_res_counter_p9",
+      "category": "k_archetypes",
+      "description": "K6 抗性反手：+9 反击套衣服 抗%>=16 且血%>=12，黄灯跨界保留",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 9,
+        "set": "CounterSet",
+        "gear": "Armor",
+        "main": {"type": "Defense", "value": 200},
+        "substats": [
+          {"type": "EffectResistancePercent", "value": 18},
+          {"type": "HealthPercent", "value": 14},
+          {"type": "DefensePercent", "value": 9},
+          {"type": "Speed", "value": 0}
+        ]
+      },
+      "expected": {
+        "verdict_prefix": "💎",
+        "archetypes_include": ["K6"]
+      }
+    },
+    {
+      "id": "G24_k7_offense_set_full_tank_p9",
+      "category": "k_archetypes",
+      "description": "K7 输出套全肉散件：+9 毁灭套衣服 血%>=16、肉系合计>=26，黄灯跨界保留",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 9,
+        "set": "DestructionSet",
+        "gear": "Armor",
+        "main": {"type": "Defense", "value": 200},
+        "substats": [
+          {"type": "HealthPercent", "value": 16},
+          {"type": "DefensePercent", "value": 12},
+          {"type": "EffectResistancePercent", "value": 8},
+          {"type": "EffectivenessPercent", "value": 6}
+        ]
+      },
+      "expected": {
+        "es": 58.0,
+        "verdict_prefix": "💎",
+        "archetypes_include": ["K7"]
+      }
+    },
+    {
+      "id": "G25_k8_single_extreme_bypass_yellow",
+      "category": "k_archetypes",
+      "description": "K8 单条极值怪：+12 血%达 35%，即使总 ES 低于黄线 67 也强制单条极值保底",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 12,
+        "set": "AttackSet",
+        "gear": "Weapon",
+        "main": {"type": "Attack", "value": 400},
+        "substats": [
+          {"type": "HealthPercent", "value": 35},
+          {"type": "CriticalHitChancePercent", "value": 3},
+          {"type": "Defense", "value": 24}
+        ]
+      },
+      "expected": {
+        "verdict_prefix": "💎",
+        "archetypes_include": ["K8"]
+      }
+    },
+    {
+      "id": "G26_stage_early_p0_relaxed",
+      "category": "account_stage",
+      "description": "成长阶段 early：+0 协同速度套武器 ES=25.5（early 门槛 25.0）绿灯放行",
+      "stage": "early",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 0,
+        "set": "SpeedSet",
+        "gear": "Weapon",
+        "main": {"type": "Attack", "value": 100},
+        "substats": [
+          {"type": "AttackPercent", "value": 7},
+          {"type": "CriticalHitChancePercent", "value": 5},
+          {"type": "CriticalHitDamagePercent", "value": 5.7},
+          {"type": "HealthPercent", "value": 0}
+        ]
+      },
+      "expected": {
+        "account_stage": "early",
+        "es": 25.5,
+        "verdict_prefix": "✅"
+      }
+    },
+    {
+      "id": "G27_stage_mid_late_p0_baseline",
+      "category": "account_stage",
+      "description": "成长阶段 mid_late：同一件 +0 协同速度套武器 ES=26.0（mid_late 门槛 26.0）绿灯放行",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 0,
+        "set": "SpeedSet",
+        "gear": "Weapon",
+        "main": {"type": "Attack", "value": 100},
+        "substats": [
+          {"type": "AttackPercent", "value": 7},
+          {"type": "CriticalHitChancePercent", "value": 5},
+          {"type": "CriticalHitDamagePercent", "value": 6.14},
+          {"type": "HealthPercent", "value": 0}
+        ]
+      },
+      "expected": {
+        "account_stage": "mid_late",
+        "es": 26.0,
+        "verdict_prefix": "✅"
+      }
+    },
+    {
+      "id": "G28_stage_endgame_p0_tightened",
+      "category": "account_stage",
+      "description": "成长阶段 endgame：同一件 +0 协同速度套武器 ES=26.0（endgame 收紧至 27.0）自动止损",
+      "stage": "endgame",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 0,
+        "set": "SpeedSet",
+        "gear": "Weapon",
+        "main": {"type": "Attack", "value": 100},
+        "substats": [
+          {"type": "AttackPercent", "value": 7},
+          {"type": "CriticalHitChancePercent", "value": 5},
+          {"type": "CriticalHitDamagePercent", "value": 6.14},
+          {"type": "HealthPercent", "value": 0}
+        ]
+      },
+      "expected": {
+        "account_stage": "endgame",
+        "es": 26.0,
+        "verdict_prefix": "❌"
+      }
+    },
+    {
+      "id": "G29_unknown_future_set_protected",
+      "category": "unknown_set",
+      "description": "未来版本兜底：未知新套装 ID 即使低分双固值也不得自动淘汰，标 unknown 保护",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 0,
+        "set": "LunarEclipseNewSet",
+        "gear": "Armor",
+        "main": {"type": "Defense", "value": 60},
+        "substats": [
+          {"type": "AttackPercent", "value": 5},
+          {"type": "Attack", "value": 35},
+          {"type": "Defense", "value": 25},
+          {"type": "HealthPercent", "value": 5}
+        ]
+      },
+      "expected": {
+        "scarcity": "unknown",
+        "verdict_prefix": "⚠️",
+        "verdict_contains": ["未知新套装保护", "请核对版本更新"]
+      }
+    },
+    {
+      "id": "G30_flat_right_p9_11spd_hard_protect",
+      "category": "track_b",
+      "description": "右三件固值主属 +9 达 11 速进入绝不止损硬保护线，必须锁定继续强化",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 9,
+        "set": "HitSet",
+        "gear": "Ring",
+        "main": {"type": "Defense", "value": 180},
+        "substats": [
+          {"type": "Speed", "value": 11, "rolls": 4}
+        ]
+      },
+      "expected": {
+        "spd": 11,
+        "verdict_prefix": "🔥",
+        "verdict_contains": ["绝不止损", "必须锁定"]
+      }
+    },
+    {
+      "id": "G31_mod_gem_roll1_optimal_high_potential",
+      "category": "mod_gem",
+      "description": "变换石分析：3条同向输出+1条单跳(rolls=1)固定攻，推荐洗为暴击伤害%，属极佳无折损高变换潜能件",
+      "stage": "mid_late",
+      "item": {
+        "level": 90,
+        "rank": "Epic",
+        "enhance": 15,
+        "set": "SpeedSet",
+        "gear": "Helmet",
+        "main": {"type": "Health", "value": 2835},
+        "substats": [
+          {"type": "AttackPercent", "value": 24, "rolls": 3},
+          {"type": "CriticalHitChancePercent", "value": 12, "rolls": 2},
+          {"type": "Speed", "value": 12, "rolls": 3},
+          {"type": "Attack", "value": 45, "rolls": 1}
+        ]
+      },
+      "expected": {
+        "mod_gem": {
+          "recommended": true,
+          "high_mod_potential": true,
+          "source_stat": "Attack",
+          "source_rolls": 1,
+          "target_stat": "CriticalHitDamagePercent",
+          "tier": "optimal"
+        }
+      }
+    },
+    {
+      "id": "G32_mod_gem_rolls3_heavy_loss_warning",
+      "category": "mod_gem",
+      "description": "变换石分析：废词条已跳 3 次 (rolls>=3) 折损极大，警告不建议洗",
+      "stage": "mid_late",
+      "item": {
+        "level": 90,
+        "rank": "Epic",
+        "enhance": 15,
+        "set": "DestructionSet",
+        "gear": "Helmet",
+        "main": {"type": "Health", "value": 2835},
+        "substats": [
+          {"type": "AttackPercent", "value": 16, "rolls": 2},
+          {"type": "CriticalHitChancePercent", "value": 10, "rolls": 2},
+          {"type": "Speed", "value": 8, "rolls": 2},
+          {"type": "Attack", "value": 120, "rolls": 3}
+        ]
+      },
+      "expected": {
+        "mod_gem": {
+          "recommended": false,
+          "source_stat": "Attack",
+          "source_rolls": 3,
+          "tier": "heavy_loss",
+          "warning_contains": "不建议洗"
+        }
+      }
+    },
+    {
+      "id": "G33_mod_gem_weapon_forbids_defense",
+      "category": "mod_gem",
+      "description": "变换石部位禁区：武器严禁推荐洗出防御/防御%，即使辅助血速命武器缺防御%",
+      "stage": "mid_late",
+      "item": {
+        "level": 90,
+        "rank": "Epic",
+        "enhance": 15,
+        "set": "HealthSet",
+        "gear": "Weapon",
+        "main": {"type": "Attack", "value": 525},
+        "substats": [
+          {"type": "HealthPercent", "value": 24, "rolls": 3},
+          {"type": "Speed", "value": 12, "rolls": 3},
+          {"type": "EffectivenessPercent", "value": 16, "rolls": 2},
+          {"type": "Attack", "value": 45, "rolls": 1}
+        ]
+      },
+      "expected": {
+        "mod_gem": {
+          "target_stat_not_in": ["Defense", "DefensePercent"]
+        }
+      }
+    },
+    {
+      "id": "G34_mod_gem_armor_forbids_attack",
+      "category": "mod_gem",
+      "description": "变换石部位禁区：衣服严禁推荐洗出攻击/攻击%，即使双暴速衣服缺攻击%",
+      "stage": "mid_late",
+      "item": {
+        "level": 90,
+        "rank": "Epic",
+        "enhance": 15,
+        "set": "DestructionSet",
+        "gear": "Armor",
+        "main": {"type": "Defense", "value": 310},
+        "substats": [
+          {"type": "CriticalHitChancePercent", "value": 14, "rolls": 3},
+          {"type": "CriticalHitDamagePercent", "value": 20, "rolls": 3},
+          {"type": "Speed", "value": 10, "rolls": 2},
+          {"type": "Health", "value": 190, "rolls": 1}
+        ]
+      },
+      "expected": {
+        "mod_gem": {
+          "recommended": true,
+          "source_stat": "Health",
+          "target_stat_not_in": ["Attack", "AttackPercent"]
+        }
+      }
+    },
+    {
+      "id": "G35_mod_gem_locked_to_modified_slot",
+      "category": "mod_gem",
+      "description": "变换石唯一槽位约束：装备已有 modified=True 词条时，严禁建议转换其他未转换词条，仅评估该唯一槽位",
+      "stage": "mid_late",
+      "item": {
+        "level": 90,
+        "rank": "Epic",
+        "enhance": 15,
+        "set": "SpeedSet",
+        "gear": "Helmet",
+        "main": {"type": "Health", "value": 2835},
+        "substats": [
+          {"type": "AttackPercent", "value": 20, "rolls": 3},
+          {"type": "CriticalHitChancePercent", "value": 12, "rolls": 2},
+          {"type": "CriticalHitDamagePercent", "value": 5, "rolls": 1, "modified": true},
+          {"type": "Defense", "value": 35, "rolls": 1}
+        ]
+      },
+      "expected": {
+        "mod_gem": {
+          "locked_to_modified_slot": true,
+          "modified_slot_index": 2,
+          "source_index": 2,
+          "source_stat": "CriticalHitDamagePercent"
+        }
+      }
+    }
+  ]
+}
