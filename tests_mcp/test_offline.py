@@ -1585,13 +1585,13 @@ class TestOfflineMcpAndLogic(unittest.TestCase):
         self.assertFalse(it_str_false["storage"])
         self.assertTrue(it_true["storage"])
 
-        # 2) herodata.json > 90 days stale warning in fribbels_status
+        # 2) herodata.json > 30 days (from gear_rules.json) stale warning in fribbels_status
         stale_repo_dir = self.tmp_path / "stale_repo"
         stale_data_dir = stale_repo_dir / "data"
         hero_cache = stale_data_dir / "cache" / "herodata.json"
         hero_cache.parent.mkdir(parents=True, exist_ok=True)
         hero_cache.write_text('{"Adventurer Ras": {"rarity": 3}}', encoding="utf-8")
-        old_ts = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=120)).timestamp()
+        old_ts = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=45)).timestamp()
         os.utime(hero_cache, (old_ts, old_ts))
 
         stale_cfg = RuntimeConfig.from_env(repo_dir=stale_repo_dir, saves_dir=self.tmp_path)
@@ -1599,9 +1599,9 @@ class TestOfflineMcpAndLogic(unittest.TestCase):
         stale_service = FribbelsService(stale_cfg, catalog=stale_catalog, backend=self.fake_backend)
         st = stale_service.status()
         self.assertTrue(st["catalog"]["herodata_stale"])
-        self.assertGreaterEqual(st["catalog"]["herodata_age_days"], 119)
+        self.assertGreaterEqual(st["catalog"]["herodata_age_days"], 44)
         self.assertIn("New Moon Luna", st["catalog"]["missing_heroes"])
-        self.assertTrue(any("超过 90 天" in w for w in st["catalog"]["warnings"]))
+        self.assertTrue(any("超过 30 天" in w for w in st["catalog"]["warnings"]))
         self.assertTrue(any("未收录的新英雄" in w for w in st["catalog"]["warnings"]))
 
     def test_sync_upstream_categories_and_no_fetch_check(self) -> None:
@@ -1956,13 +1956,14 @@ class TestOfflineMcpAndLogic(unittest.TestCase):
         retire_ids = {x["id"] for x in rep["plus15_retire_top"]}
         self.assertNotIn("mod-rescued-p15", retire_ids)
 
-    def test_golden_cases_35_full_zero_drift_regression(self) -> None:
+    def test_golden_cases_47_full_zero_drift_regression(self) -> None:
         env_golden = os.environ.get("E7_GOLDEN_CASES_PATH", "").strip()
         golden_path = Path(env_golden).expanduser() if env_golden else (Path(__file__).resolve().with_name("golden_cases.json"))
         self.assertTrue(golden_path.is_file(), f"Missing golden_cases.json: {golden_path}")
         payload = json.loads(golden_path.read_text(encoding="utf-8"))
         cases = payload["cases"]
-        self.assertEqual(len(cases), 35)
+        self.assertEqual(payload["rule_version"], "2.2")
+        self.assertEqual(len(cases), 47)
 
         for case in cases:
             cid = case["id"]
@@ -2010,17 +2011,20 @@ class TestOfflineMcpAndLogic(unittest.TestCase):
                 if "reforged_spd" in exp:
                     self.assertEqual(res["reforged_spd"], exp["reforged_spd"])
                 if "mod_gem" in exp:
-                    mp = res["mod_advice"]
+                    mp = recommend_mod_gem(case["item"])
                     mexp = exp["mod_gem"]
                     for field_key in (
                         "recommended",
                         "high_mod_potential",
+                        "range_tier",
                         "locked_to_modified_slot",
                         "modified_slot_index",
                         "source_index",
                         "source_stat",
                         "source_rolls",
                         "target_stat",
+                        "expected_range",
+                        "expected_value",
                         "tier",
                     ):
                         if field_key in mexp:
@@ -2029,6 +2033,13 @@ class TestOfflineMcpAndLogic(unittest.TestCase):
                         self.assertIn(mexp["warning_contains"], mp["warning"])
                     if "target_stat_not_in" in mexp:
                         self.assertNotIn(mp["target_stat"], mexp["target_stat_not_in"])
+                    if "source_stat_not_in" in mexp:
+                        self.assertNotIn(mp["source_stat"], mexp["source_stat_not_in"])
+                if "eval_mod_potential" in exp:
+                    emp = res["mod_potential"]
+                    self.assertEqual(res["mod_advice"], emp)
+                    for fk, fv in exp["eval_mod_potential"].items():
+                        self.assertEqual(emp[fk], fv, f"{cid}.eval_mod_potential.{fk}")
 
                 # Cross-check batch evaluator (`evaluate_enhance_and_reforge`) parity on enhance < 15 cases
                 if int(case["item"].get("enhance", 0)) < 15 and "verdict_prefix" in exp:
@@ -2069,6 +2080,194 @@ class TestOfflineMcpAndLogic(unittest.TestCase):
                     elif exp["verdict_prefix"] == "⚠️":
                         self.assertTrue(in_mr or in_norm, f"{cid}: expected in manual_review or normal_top")
                         self.assertFalse(in_stop)
+
+    def test_v22_p0_p1_regressions_dual_mod_lv88_k8_lv81_84_scarce_k_and_counts(self) -> None:
+        # 1) Dual Mod Gem table (Lv88 unreforged vs Lv90 reforged) & rolls=6 & explicit allow_speed_target
+        lv88_helm = _make_item(
+            "v22-lv88-mod",
+            gear="Helmet",
+            set_name="SpeedSet",
+            rank="Epic",
+            level=88,
+            enhance=15,
+            main_type="Health",
+            main_val=2835,
+            substats=[
+                {"type": "AttackPercent", "value": 24, "rolls": 3},
+                {"type": "CriticalHitChancePercent", "value": 12, "rolls": 2},
+                {"type": "Speed", "value": 12, "rolls": 3},
+                {"type": "Attack", "value": 45, "rolls": 1},
+            ],
+        )
+        mp88 = recommend_mod_gem(lv88_helm)
+        self.assertEqual(mp88["range_tier"], "unreforged")
+        self.assertEqual(mp88["expected_range"], [4, 7])
+        self.assertAlmostEqual(mp88["expected_value"], 5.5, places=1)
+        self.assertTrue(mp88["recommended"])
+
+        # Speed target blocked by default, allowed when allow_speed_target=True
+        no_spd_helm = _make_item(
+            "v22-no-spd-target",
+            gear="Helmet",
+            set_name="DestructionSet",
+            rank="Epic",
+            level=90,
+            enhance=15,
+            main_type="Health",
+            main_val=2835,
+            substats=[
+                {"type": "AttackPercent", "value": 24, "rolls": 3},
+                {"type": "CriticalHitChancePercent", "value": 12, "rolls": 2},
+                {"type": "CriticalHitDamagePercent", "value": 20, "rolls": 3},
+                {"type": "Health", "value": 200, "rolls": 1},
+            ],
+        )
+        mp_default = recommend_mod_gem(no_spd_helm)
+        self.assertNotEqual(mp_default["target_stat"], "Speed")
+        mp_allow_spd = recommend_mod_gem(no_spd_helm, allow_speed_target=True)
+        self.assertEqual(mp_allow_spd["target_stat"], "Speed")
+        self.assertTrue(mp_allow_spd["recommended"])
+
+        # 2) Lv90+15 K8 single-stat 29% CD protected from retirement; Lv82+15 low GS retired (no Lv81-84 black hole)
+        lv90_k8_cd = _make_item(
+            "v22-lv90-k8-cd29",
+            gear="Weapon",
+            set_name="SpeedSet",
+            rank="Epic",
+            level=90,
+            enhance=15,
+            substats=[
+                {"type": "CriticalHitDamagePercent", "value": 29, "rolls": 5},
+                {"type": "Attack", "value": 40, "rolls": 1},
+                {"type": "Health", "value": 180, "rolls": 1},
+                {"type": "EffectivenessPercent", "value": 6, "rolls": 1},
+            ],
+        )
+        lv82_low_p15 = _make_item(
+            "v22-lv82-p15-low",
+            gear="Weapon",
+            set_name="SpeedSet",
+            rank="Epic",
+            level=82,
+            enhance=15,
+            substats=[
+                {"type": "AttackPercent", "value": 18, "rolls": 3},
+                {"type": "HealthPercent", "value": 12, "rolls": 2},
+                {"type": "DefensePercent", "value": 10, "rolls": 2},
+                {"type": "EffectivenessPercent", "value": 6, "rolls": 1},
+            ],
+        )
+        # 3) Lv88 +0 single-flat split & <31.0 intercepted in batch evaluator too
+        lv88_sf_split = _make_item(
+            "v22-lv88-sf-split",
+            gear="Weapon",
+            set_name="SpeedSet",
+            rank="Epic",
+            level=88,
+            enhance=0,
+            substats=[
+                {"type": "EffectResistancePercent", "value": 7, "rolls": 1},
+                {"type": "AttackPercent", "value": 8, "rolls": 1},
+                {"type": "Defense", "value": 34, "rolls": 1},
+                {"type": "CriticalHitDamagePercent", "value": 5, "rolls": 1},
+            ],
+        )
+        # 4) Stoploss +9 piece must NEVER have high_mod_potential=True
+        stoploss_p9 = _make_item(
+            "v22-stoploss-p9",
+            gear="Helmet",
+            set_name="SpeedSet",
+            rank="Epic",
+            level=85,
+            enhance=9,
+            main_type="Health",
+            main_val=1800,
+            substats=[
+                {"type": "AttackPercent", "value": 10, "rolls": 2},
+                {"type": "CriticalHitChancePercent", "value": 8, "rolls": 2},
+                {"type": "Speed", "value": 6, "rolls": 2},
+                {"type": "Attack", "value": 40, "rolls": 1},
+            ],
+        )
+        # 5) Scarce set K1 at ES=55.0 (yellow 56.0 - scarce_tol 1.0) rescued by K1 in both single & batch
+        scarce_k1 = _make_item(
+            "v22-scarce-k1-tol",
+            gear="Weapon",
+            set_name="RageSet",
+            rank="Epic",
+            level=85,
+            enhance=9,
+            substats=[
+                {"type": "AttackPercent", "value": 16, "rolls": 3},
+                {"type": "CriticalHitDamagePercent", "value": 12, "rolls": 2},
+                {"type": "HealthPercent", "value": 5, "rolls": 1},
+                {"type": "DefensePercent", "value": 5, "rolls": 1},
+            ],
+        )
+        ev_k1 = evaluate_piece(scarce_k1, set_counts={"RageSet": 5}, slot_set_counts={("RageSet", "Weapon"): 1})
+        self.assertTrue(ev_k1["verdict"].startswith("💎"), ev_k1["verdict"])
+        self.assertTrue(any("K1" in a for a in ev_k1["archetypes"]))
+
+        ev_k8 = evaluate_piece(lv90_k8_cd)
+        self.assertTrue(ev_k8["verdict"].startswith("💎"), ev_k8["verdict"])
+
+        prof_scarce = build_account_profile([], catalog=self.catalog, stage_override="mid_late")
+        prof_scarce["calibrated"] = True
+        prof_scarce["_set_counts"] = {"SpeedSet": 120, "RageSet": 5}
+        prof_scarce["_slot_set_counts"] = {("SpeedSet", "Weapon"): 20, ("SpeedSet", "Helmet"): 20, ("RageSet", "Weapon"): 1}
+        rep = evaluate_enhance_and_reforge(
+            [lv90_k8_cd, lv82_low_p15, lv88_sf_split, stoploss_p9, scarce_k1],
+            self.catalog,
+            top_n=50,
+            account_profile=prof_scarce,
+        )
+        retire_ids = {x["id"] for x in rep["plus15_retire_top"]}
+        stop_by_id = {x["id"]: x for x in rep["enhance_stoploss_top"]}
+        norm_by_id = {x["id"]: x for x in rep["enhance_normal_top"]}
+        self.assertNotIn("v22-lv90-k8-cd29", retire_ids)
+        self.assertIn("v22-lv82-p15-low", retire_ids)
+        self.assertIn("v22-lv88-sf-split", stop_by_id)
+        self.assertIn("v22-stoploss-p9", stop_by_id)
+        self.assertFalse(stop_by_id["v22-stoploss-p9"]["mod_advice"]["recommended"])
+        self.assertFalse(stop_by_id["v22-stoploss-p9"]["mod_advice"]["high_mod_potential"])
+        self.assertIn("v22-scarce-k1-tol", norm_by_id)
+        self.assertIn("K1", norm_by_id["v22-scarce-k1-tol"]["k_rules"])
+
+        # 6) include_equipped=False must not count equipped items in locked_items_count / esh1_lv78_corrected_count
+        eq_locked_esh = _make_item(
+            "v22-eq-locked-esh",
+            gear="Weapon",
+            set_name="SpeedSet",
+            rank="Epic",
+            level=56,
+            enhance=15,
+            main_type="Attack",
+            main_val=475,
+            substats=[{"type": "AttackPercent", "value": 20, "rolls": 3}],
+            equipped_by_id="h1",
+            equipped_by_name="Sigret",
+            extra={"code": "esh1_eq", "locked": True},
+        )
+        free_unlocked = _make_item(
+            "v22-free-unlocked",
+            gear="Weapon",
+            set_name="SpeedSet",
+            rank="Epic",
+            level=85,
+            enhance=0,
+            substats=[{"type": "AttackPercent", "value": 8, "rolls": 1}],
+        )
+        rep_un = evaluate_enhance_and_reforge(
+            [eq_locked_esh, free_unlocked],
+            self.catalog,
+            include_equipped=False,
+        )
+        self.assertEqual(rep_un["summary"]["total_items_scanned"], 1)
+        self.assertEqual(rep_un["summary"]["total_items_in_inventory"], 2)
+        self.assertEqual(rep_un["summary"]["locked_items_count"], 0)
+        self.assertEqual(rep_un["summary"]["total_locked_items_count"], 1)
+        self.assertEqual(rep_un["summary"]["esh1_lv78_corrected_count"], 0)
+        self.assertEqual(rep_un["summary"]["total_esh1_lv78_corrected_count"], 1)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rule_version": "2.1",
+  "rule_version": "2.2",
   "game_baseline": "Origin-2026.12",
   "last_verified": "2026-12-08",
   "_description": "跨仓共享脱敏黄金回归夹具（供 weicoz-skills 与 Fribbels-Epic-7-Optimizer 共同校验 0 漂移）。全部装备均为虚拟脱敏数据，零个人路径与账号 ID。",
@@ -871,6 +871,323 @@
           "source_index": 2,
           "source_stat": "CriticalHitDamagePercent"
         }
+      }
+    },
+    {
+      "id": "G36_mod_gem_lv88_unreforged_range",
+      "category": "v2.2_mod_gem_dual_table",
+      "description": "v2.2 双表分流：Lv88 不可重铸装严格走 unreforged_greater_ranges（1跳爆伤 4-7，均值 5.5）而非 Lv90 重铸表 5-8",
+      "stage": "mid_late",
+      "item": {
+        "level": 88,
+        "rank": "Epic",
+        "enhance": 15,
+        "set": "SpeedSet",
+        "gear": "Helmet",
+        "main": {"type": "Health", "value": 2835},
+        "substats": [
+          {"type": "AttackPercent", "value": 24, "rolls": 3},
+          {"type": "CriticalHitChancePercent", "value": 12, "rolls": 2},
+          {"type": "Speed", "value": 12, "rolls": 3},
+          {"type": "Attack", "value": 45, "rolls": 1}
+        ]
+      },
+      "expected": {
+        "mod_gem": {
+          "recommended": true,
+          "high_mod_potential": true,
+          "range_tier": "unreforged",
+          "source_stat": "Attack",
+          "target_stat": "CriticalHitDamagePercent",
+          "expected_range": [4, 7],
+          "expected_value": 5.5
+        }
+      }
+    },
+    {
+      "id": "G37_mod_gem_rolls6_no_truncate",
+      "category": "v2.2_mod_gem_dual_table",
+      "description": "v2.2 补齐 rolls=6 不截断：6 跳副词条查 6 跳区间（Lv90 爆伤 21-24）且因折损极大不建议洗",
+      "stage": "mid_late",
+      "item": {
+        "level": 90,
+        "rank": "Epic",
+        "enhance": 15,
+        "set": "DestructionSet",
+        "gear": "Helmet",
+        "main": {"type": "Health", "value": 2835},
+        "substats": [
+          {"type": "AttackPercent", "value": 8, "rolls": 1},
+          {"type": "CriticalHitChancePercent", "value": 5, "rolls": 1},
+          {"type": "Speed", "value": 4, "rolls": 1},
+          {"type": "Attack", "value": 220, "rolls": 6}
+        ]
+      },
+      "expected": {
+        "mod_gem": {
+          "recommended": false,
+          "source_stat": "Attack",
+          "source_rolls": 6,
+          "expected_range": [21, 24],
+          "tier": "heavy_loss",
+          "warning_contains": "不建议洗"
+        }
+      }
+    },
+    {
+      "id": "G38_mod_gem_forbid_speed_target",
+      "category": "v2.2_mod_gem_no_speed",
+      "description": "v2.2 禁洗速度铁律：默认严禁推荐将废条洗成 Speed（除非显式传 allow_speed_target=True）",
+      "stage": "mid_late",
+      "item": {
+        "level": 90,
+        "rank": "Epic",
+        "enhance": 15,
+        "set": "DestructionSet",
+        "gear": "Helmet",
+        "main": {"type": "Health", "value": 2835},
+        "substats": [
+          {"type": "AttackPercent", "value": 24, "rolls": 3},
+          {"type": "CriticalHitChancePercent", "value": 12, "rolls": 2},
+          {"type": "CriticalHitDamagePercent", "value": 20, "rolls": 3},
+          {"type": "Health", "value": 200, "rolls": 1}
+        ]
+      },
+      "expected": {
+        "mod_gem": {
+          "target_stat_not_in": ["Speed"]
+        }
+      }
+    },
+    {
+      "id": "G39_mod_gem_forbid_wash_unlocked_speed",
+      "category": "v2.2_mod_gem_no_speed",
+      "description": "v2.2 禁洗速度铁律：严禁把未锁定的 Speed 副词条选为洗出源词条",
+      "stage": "mid_late",
+      "item": {
+        "level": 90,
+        "rank": "Epic",
+        "enhance": 15,
+        "set": "HealthSet",
+        "gear": "Armor",
+        "main": {"type": "Defense", "value": 310},
+        "substats": [
+          {"type": "HealthPercent", "value": 20, "rolls": 3},
+          {"type": "DefensePercent", "value": 16, "rolls": 2},
+          {"type": "EffectResistancePercent", "value": 16, "rolls": 2},
+          {"type": "Speed", "value": 4, "rolls": 1}
+        ]
+      },
+      "expected": {
+        "mod_gem": {
+          "recommended": false,
+          "source_stat_not_in": ["Speed"]
+        }
+      }
+    },
+    {
+      "id": "G40_mod_gem_modified_speed_slot_protected",
+      "category": "v2.2_mod_gem_no_speed",
+      "description": "v2.2 禁洗速度铁律：已锁定 modified=True 槽位本身为 Speed（3速/1跳）时，禁止洗成其他属性也禁止为微小提升重洗",
+      "stage": "mid_late",
+      "item": {
+        "level": 90,
+        "rank": "Epic",
+        "enhance": 15,
+        "set": "SpeedSet",
+        "gear": "Helmet",
+        "main": {"type": "Health", "value": 2835},
+        "substats": [
+          {"type": "AttackPercent", "value": 24, "rolls": 3},
+          {"type": "CriticalHitChancePercent", "value": 12, "rolls": 2},
+          {"type": "CriticalHitDamagePercent", "value": 18, "rolls": 3},
+          {"type": "Speed", "value": 3, "rolls": 1, "modified": true}
+        ]
+      },
+      "expected": {
+        "mod_gem": {
+          "recommended": false,
+          "locked_to_modified_slot": true,
+          "modified_slot_index": 3,
+          "source_stat": "Speed"
+        }
+      }
+    },
+    {
+      "id": "G41_mod_gem_hit_set_never_wash_eff",
+      "category": "v2.2_mod_gem_set_identity",
+      "description": "v2.2 尊重套装核心定位：HitSet 命中套严禁建议洗掉 EffectivenessPercent",
+      "stage": "mid_late",
+      "item": {
+        "level": 90,
+        "rank": "Epic",
+        "enhance": 15,
+        "set": "HitSet",
+        "gear": "Helmet",
+        "main": {"type": "Health", "value": 2835},
+        "substats": [
+          {"type": "AttackPercent", "value": 22, "rolls": 3},
+          {"type": "CriticalHitChancePercent", "value": 12, "rolls": 2},
+          {"type": "CriticalHitDamagePercent", "value": 20, "rolls": 3},
+          {"type": "EffectivenessPercent", "value": 8, "rolls": 1}
+        ]
+      },
+      "expected": {
+        "mod_gem": {
+          "recommended": false,
+          "source_stat_not_in": ["EffectivenessPercent"]
+        }
+      }
+    },
+    {
+      "id": "G42_mod_gem_net_total_gs_loss_blocked",
+      "category": "v2.2_mod_gem_net_delta",
+      "description": "v2.2 扣源词条净收益拦截：洗掉高跳 18% 攻击换 12% 防御导致总 GS 净亏 -6.0 (< -2.0)，必须拦截不推荐",
+      "stage": "mid_late",
+      "item": {
+        "level": 90,
+        "rank": "Epic",
+        "enhance": 15,
+        "set": "ResistSet",
+        "gear": "Helmet",
+        "main": {"type": "Health", "value": 2835},
+        "substats": [
+          {"type": "HealthPercent", "value": 24, "rolls": 3},
+          {"type": "Speed", "value": 12, "rolls": 3},
+          {"type": "EffectResistancePercent", "value": 16, "rolls": 2},
+          {"type": "AttackPercent", "value": 18, "rolls": 2}
+        ]
+      },
+      "expected": {
+        "mod_gem": {
+          "recommended": false,
+          "high_mod_potential": false
+        }
+      }
+    },
+    {
+      "id": "G43_stoploss_never_high_mod_potential",
+      "category": "v2.2_mod_gem_consistency",
+      "description": "v2.2 消除自相矛盾：被判 ❌红灯止损 的半成品，mod_potential.recommended 与 high_mod_potential 一律强制 False",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 9,
+        "set": "SpeedSet",
+        "gear": "Helmet",
+        "main": {"type": "Health", "value": 1800},
+        "substats": [
+          {"type": "AttackPercent", "value": 10, "rolls": 2},
+          {"type": "CriticalHitChancePercent", "value": 8, "rolls": 2},
+          {"type": "Speed", "value": 6, "rolls": 2},
+          {"type": "Attack", "value": 40, "rolls": 1}
+        ]
+      },
+      "expected": {
+        "verdict_prefix": "❌",
+        "eval_mod_potential": {
+          "recommended": false,
+          "high_mod_potential": false
+        }
+      }
+    },
+    {
+      "id": "G44_lv88_single_flat_p0_split_stoploss",
+      "category": "v2.2_lv88_single_flat",
+      "description": "v2.2 Lv88 单固定值 +0 拦截：即使估 ES=30.9 >= 29.0，其余 3 条不同向协同直接拦截止损",
+      "stage": "mid_late",
+      "item": {
+        "level": 88,
+        "rank": "Epic",
+        "enhance": 0,
+        "set": "SpeedSet",
+        "gear": "Weapon",
+        "main": {"type": "Attack", "value": 105},
+        "substats": [
+          {"type": "EffectResistancePercent", "value": 7},
+          {"type": "AttackPercent", "value": 8},
+          {"type": "Defense", "value": 34},
+          {"type": "CriticalHitDamagePercent", "value": 5}
+        ]
+      },
+      "expected": {
+        "es": 30.9,
+        "verdict_prefix": "❌",
+        "verdict_contains": ["单固定值Lv88红", "未同向协同"]
+      }
+    },
+    {
+      "id": "G45_lv88_single_flat_p0_below_31_stoploss",
+      "category": "v2.2_lv88_single_flat",
+      "description": "v2.2 Lv88 单固定值 +0 门槛校验：3 条同向协同但估 ES=29.9 < 单固门槛 31.0 直接止损",
+      "stage": "mid_late",
+      "item": {
+        "level": 88,
+        "rank": "Epic",
+        "enhance": 0,
+        "set": "DestructionSet",
+        "gear": "Weapon",
+        "main": {"type": "Attack", "value": 105},
+        "substats": [
+          {"type": "AttackPercent", "value": 7},
+          {"type": "CriticalHitChancePercent", "value": 5},
+          {"type": "CriticalHitDamagePercent", "value": 6},
+          {"type": "Attack", "value": 39}
+        ]
+      },
+      "expected": {
+        "verdict_prefix": "❌",
+        "verdict_contains": ["单固门槛31.0"]
+      }
+    },
+    {
+      "id": "G46_lv85_p15_eval_reforged_high_speed_armor",
+      "category": "v2.2_lv85_p15_eval",
+      "description": "v2.2 Lv85+15 评估口径统一：GS=52.1/未重铸ES=77.1 但重铸后 91.6 ES / 13 速的速度衣，evaluate_piece 按重铸后口径保护绝不误判止损",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 15,
+        "set": "SpeedSet",
+        "gear": "Armor",
+        "main": {"type": "Defense", "value": 300},
+        "substats": [
+          {"type": "Speed", "value": 11, "rolls": 3},
+          {"type": "HealthPercent", "value": 14, "rolls": 2},
+          {"type": "DefensePercent", "value": 10, "rolls": 2},
+          {"type": "EffectResistancePercent", "value": 6, "rolls": 1}
+        ]
+      },
+      "expected": {
+        "reforged_spd": 13,
+        "verdict_prefix": "🔥",
+        "verdict_contains": ["+15高速保护"]
+      }
+    },
+    {
+      "id": "G47_lv85_p15_eval_reforged_es_pass",
+      "category": "v2.2_lv85_p15_eval",
+      "description": "v2.2 Lv85+15 评估口径统一：非高速但重铸后 ES=91.5 >= 85.0 的成品装正常判保留，不再用未重铸 ES=77.0 误判止损",
+      "stage": "mid_late",
+      "item": {
+        "level": 85,
+        "rank": "Epic",
+        "enhance": 15,
+        "set": "SpeedSet",
+        "gear": "Armor",
+        "main": {"type": "Defense", "value": 300},
+        "substats": [
+          {"type": "HealthPercent", "value": 24, "rolls": 4},
+          {"type": "DefensePercent", "value": 14, "rolls": 2},
+          {"type": "EffectResistancePercent", "value": 8, "rolls": 1},
+          {"type": "EffectivenessPercent", "value": 6, "rolls": 1}
+        ]
+      },
+      "expected": {
+        "verdict_prefix": "✅",
+        "verdict_contains": ["+15成品保留", "重铸后ES"]
       }
     }
   ]

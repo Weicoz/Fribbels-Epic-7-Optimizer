@@ -23,7 +23,12 @@ from local_mcp.augmenter import (
 )
 from local_mcp.backend import BackendError, FribbelsBackendClient
 from local_mcp.config import RuntimeConfig
-from local_mcp.evaluator import evaluate_enhance_and_reforge, is_locked
+from local_mcp.evaluator import (
+    HERODATA_STALE_DAYS,
+    evaluate_enhance_and_reforge,
+    get_herodata_stale_days,
+    is_locked,
+)
 from local_mcp.i18n import GEAR_SLOTS, SET_PIECES, GameCatalog
 
 VALID_SORT_COLUMNS = {
@@ -33,7 +38,6 @@ VALID_SORT_COLUMNS = {
 }
 
 STAT_DELTA_KEYS = ("atk", "hp", "def", "spd", "cr", "cd", "eff", "res", "ehp", "cp", "dmg", "mcdmg", "score", "bs")
-HERODATA_STALE_DAYS = 90
 
 
 def _utc_stamp() -> str:
@@ -295,8 +299,10 @@ class FribbelsService:
         *,
         extra_unknown_heroes: list[str] | None = None,
         now: dt.datetime | None = None,
+        rules_path: str | None = None,
     ) -> dict[str, Any]:
-        """Check local herodata.json age (>90 days) and missing/unknown heroes."""
+        """Check local herodata.json age (threshold from gear_rules.json) and missing/unknown heroes."""
+        stale_days = get_herodata_stale_days(rules_path=rules_path)
         herodata_path = self.config.data_dir / "cache" / "herodata.json"
         exists = herodata_path.is_file()
         now_dt = now or dt.datetime.now(dt.timezone.utc)
@@ -318,10 +324,10 @@ class FribbelsService:
             mtime_dt = dt.datetime.fromtimestamp(herodata_path.stat().st_mtime, tz=dt.timezone.utc)
             updated_at = mtime_dt.strftime("%Y-%m-%d")
             age_days = max(0, int((now_dt - mtime_dt).total_seconds() // 86400))
-            if age_days > HERODATA_STALE_DAYS:
+            if age_days > stale_days:
                 stale = True
                 warnings.append(
-                    f"本地 herodata.json 距今已 {age_days} 天未更新（上次更新 {updated_at}，超过 {HERODATA_STALE_DAYS} 天阈值），"
+                    f"本地 herodata.json 距今已 {age_days} 天未更新（上次更新 {updated_at}，超过 {stale_days} 天阈值），"
                     "可能缺少最新上线英雄或技能修正；建议运行 python scripts/sync_upstream.py check 检查并同步上游数据。"
                 )
 
@@ -1357,7 +1363,10 @@ class FribbelsService:
             self.backend.ensure_running(auto_start=True)
             items = self.backend.get_all_items()
 
-        herodata_status = self._inspect_herodata_freshness(extra_unknown_heroes=extra_unknown_heroes)
+        herodata_status = self._inspect_herodata_freshness(
+            extra_unknown_heroes=extra_unknown_heroes,
+            rules_path=rules_path,
+        )
 
         return evaluate_enhance_and_reforge(
             items,

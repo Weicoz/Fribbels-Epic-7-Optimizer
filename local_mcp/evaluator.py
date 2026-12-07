@@ -1,8 +1,9 @@
 """Gear enhancement stop-loss (in-game ES Track A + speed-chase Track B + K1-K8), Lv85+15 reforge & Mod Gem evaluator.
 
-Single Source of Truth architecture:
+Single Source of Truth architecture (v2.2):
 - Loads all rules, thresholds, 11 cohesive clusters, Track B speed lines (including +9 non-Boots >=12 spd),
-  K1-K8 cross-track safety nets, account stage presets, and Greater Mod Gem tables from `gear_rules.json`.
+  K1-K8 cross-track safety nets, account stage presets, and dual-table Greater Mod Gem ranges (rolls=1..6,
+  reforged vs unreforged, expected_roll_quality=0.50) from `gear_rules.json`.
 - Resolution priority: explicit `path` > `E7_GEAR_RULES_PATH` env var > bundled `local_mcp/gear_rules.json`.
 - Zero hardcoded personal paths; 100% zero-drift parity with `weicoz-epic-seven/scripts/gear_eval.py`.
 """
@@ -44,9 +45,6 @@ _REQUIRED_RULE_SECTIONS: tuple[str, ...] = (
     "mod_gem",
 )
 _RULES_CACHE: dict[tuple[str, int, str], dict[str, Any]] = {}
-
-# Local Fribbels herodata.json cache freshness threshold (days)
-HERODATA_STALE_DAYS = 90
 
 # Average substat score gained per roll (~6.0 on Lv85, ~6.8 on Lv88)
 AVG_GS_PER_ROLL_85 = 6.0
@@ -330,6 +328,9 @@ def _compile_rules_bundle(raw: dict[str, Any], resolved_path: str, source: str) 
     heroic_yellow = {int(k): float(v) for k, v in st["heroic"]["yellow"].items()}
     epic88_green = {int(k): float(v) for k, v in st["epic_88_plus"]["green"].items()}
     epic88_yellow = {int(k): float(v) for k, v in st["epic_88_plus"]["yellow"].items()}
+    epic88_single_flat_plus0 = float(
+        st["epic_88_plus"].get("single_flat_plus0", epic88_green[0] + 2.0)
+    )
     epic85_green = {int(k): float(v) for k, v in st["epic_85"]["green"].items()}
     epic85_yellow = {int(k): float(v) for k, v in st["epic_85"]["yellow"].items()}
     epic85_p0 = {k: float(v) for k, v in st["epic_85"]["plus0_base"].items()}
@@ -347,11 +348,18 @@ def _compile_rules_bundle(raw: dict[str, Any], resolved_path: str, source: str) 
     stage_zh = {k: v["label_zh"] for k, v in acct["stages"].items()}
 
     mg = raw["mod_gem"]
-    mg_ranges = {
+    raw_ref_ranges = mg.get("reforged_greater_ranges") or mg.get("greater_ranges") or {}
+    raw_unref_ranges = mg.get("unreforged_greater_ranges") or raw_ref_ranges
+    mg_reforged_ranges = {
         stat: {int(r): (int(bounds[0]), int(bounds[1])) for r, bounds in tbl.items()}
-        for stat, tbl in mg["greater_ranges"].items()
+        for stat, tbl in raw_ref_ranges.items()
+    }
+    mg_unreforged_ranges = {
+        stat: {int(r): (int(bounds[0]), int(bounds[1])) for r, bounds in tbl.items()}
+        for stat, tbl in raw_unref_ranges.items()
     }
     mg_forbidden = {slot: set(stats) for slot, stats in mg.get("slot_forbidden_stats", {}).items()}
+    mg_set_protected = {sname: set(stats) for sname, stats in mg.get("set_protected_stats", {}).items()}
 
     return {
         "raw": raw,
@@ -385,6 +393,7 @@ def _compile_rules_bundle(raw: dict[str, Any], resolved_path: str, source: str) 
         "heroic_yellow": heroic_yellow,
         "epic88_green": epic88_green,
         "epic88_yellow": epic88_yellow,
+        "epic88_single_flat_plus0": epic88_single_flat_plus0,
         "epic85_green": epic85_green,
         "epic85_yellow": epic85_yellow,
         "epic85_p0": epic85_p0,
@@ -396,8 +405,11 @@ def _compile_rules_bundle(raw: dict[str, Any], resolved_path: str, source: str) 
         "k_core_cuts": k_core_cuts,
         "account_stages": acct,
         "mod_gem": mg,
-        "mod_gem_ranges": mg_ranges,
+        "mod_gem_ranges": mg_reforged_ranges,
+        "mod_gem_reforged_ranges": mg_reforged_ranges,
+        "mod_gem_unreforged_ranges": mg_unreforged_ranges,
         "mod_gem_forbidden": mg_forbidden,
+        "mod_gem_set_protected": mg_set_protected,
     }
 
 
@@ -435,6 +447,16 @@ _INITIAL_BUNDLE = _get_rules_bundle()
 RULE_VERSION: str = _INITIAL_BUNDLE["rule_version"]
 GAME_BASELINE: str = _INITIAL_BUNDLE["game_baseline"]
 LAST_VERIFIED: str = _INITIAL_BUNDLE["last_verified"]
+HERODATA_STALE_DAYS: int = _INITIAL_BUNDLE["herodata_stale_days"]
+
+
+def get_herodata_stale_days(
+    *,
+    rules: dict[str, Any] | None = None,
+    rules_path: str | os.PathLike[str] | None = None,
+) -> int:
+    """Read `herodata_stale_days` dynamically from the active `gear_rules.json` bundle."""
+    return int(_get_rules_bundle(rules, rules_path)["herodata_stale_days"])
 LEVEL_ES_BONUS_ANCHORS: dict[int, tuple[float, float, float, float, float, float]] = dict(
     _INITIAL_BUNDLE["es_bonus_anchors"]
 )
@@ -502,6 +524,23 @@ def _resolve_effective_level(item: dict[str, Any]) -> tuple[int, bool]:
         if is_lv78_main:
             return 78, True
     return raw_lv, False
+
+
+def _is_reforgeable(item: dict[str, Any]) -> bool:
+    """Check whether item is a reforgeable Lv85 piece (respects Gaveleet's & explicit reforgeable=False)."""
+    eff_lv, _ = _resolve_effective_level(item)
+    if eff_lv != 85:
+        return False
+    if not is_reforgeable(item):
+        return False
+    if "reforgeable" in item and item["reforgeable"] is not None and not _as_bool(item["reforgeable"]):
+        return False
+    return True
+
+
+def _is_reforgeable_now(item: dict[str, Any]) -> bool:
+    """Check whether item is a reforgeable Lv85 +15 piece."""
+    return _is_reforgeable(item) and int(item.get("enhance") or 0) == 15
 
 
 def _set_display_name(set_name: str, bundle: dict[str, Any]) -> str:
@@ -659,7 +698,7 @@ def estimate_reforged_lv90(
     gs = calc_gs(item, rules=r_wrap)
     es = estimate_ingame_es(item, eff_lv, use_reforged=False, rules=r_wrap)
     spd = int(round(_spd_sub(item)))
-    if eff_lv != 85 or enh < 15 or not is_reforgeable(item):
+    if not _is_reforgeable_now(item):
         return gs, es, spd
 
     reforged_subs: list[dict[str, Any]] = []
@@ -691,7 +730,7 @@ def estimate_ingame_es(
     """Calibrated in-game Equipment Score (ES) aligned with level (70/78/85/88/90) and enhance."""
     b = _get_rules_bundle(rules, rules_path)
     eff_lv = _resolve_effective_level(item)[0] if effective_level is None else int(effective_level)
-    if use_reforged and eff_lv == 85 and is_reforgeable(item):
+    if use_reforged and eff_lv == 85 and _is_reforgeable(item):
         enh = int(item.get("enhance") or 0)
         if enh >= 15:
             _, ref_es, _ = estimate_reforged_lv90(item, rules={"_compiled_bundle": b})
@@ -932,12 +971,16 @@ def _best_cluster_for_substats(
     *,
     forbidden_stats: set[str] | None = None,
     occupied_stats: set[str] | None = None,
+    allow_speed_target: bool = False,
+    protected_stats: set[str] | None = None,
 ) -> set[str]:
     """Select the highest-scoring cohesive cluster that has a legal swap-in substat."""
     best_cluster: set[str] = set()
     best_score = -1.0
     forb = forbidden_stats or set()
     occ = occupied_stats or set()
+    prot = protected_stats or set()
+    present_protected = {str(s.get("type") or "") for s in subs if str(s.get("type") or "") in prot}
     offense_sets = {
         "DestructionSet",
         "CriticalSet",
@@ -964,19 +1007,26 @@ def _best_cluster_for_substats(
         bonus = 0.0
         if occupied_stats is not None:
             has_legal_fill = any(
-                st not in FLAT_STATS and st not in forb and st != main_type and st not in occ
+                st not in FLAT_STATS
+                and st not in forb
+                and st != main_type
+                and st not in occ
+                and (allow_speed_target or st != "Speed")
                 for st in cluster
             )
             if has_legal_fill:
                 bonus += 50.0
+        if present_protected:
+            prot_hits = len(present_protected & cluster)
+            bonus += prot_hits * 120.0
         if set_name in offense_sets and ("CriticalHitDamagePercent" in cluster or "AttackPercent" in cluster):
             bonus += 6.0
         if set_name in tank_sets and ("HealthPercent" in cluster or "DefensePercent" in cluster):
             bonus += 4.0
-        if set_name == "HitSet" and "EffectivenessPercent" in cluster:
-            bonus += 6.0
+        if set_name in ("HitSet", "WeakeningSet") and "EffectivenessPercent" in cluster:
+            bonus += 12.0
         if set_name == "ResistSet" and "EffectResistancePercent" in cluster:
-            bonus += 6.0
+            bonus += 12.0
         score = cnt * 100.0 + gs_sum + bonus
         if score > best_score:
             best_score = score
@@ -989,22 +1039,36 @@ def recommend_mod_gem(
     *,
     rules: dict[str, Any] | None = None,
     rules_path: str | os.PathLike[str] | None = None,
+    allow_speed_target: bool | None = None,
 ) -> dict[str, Any]:
-    """Greater Mod Gem analysis & effective-GS potential engine (reads `gear_rules.json` `mod_gem`).
+    """Greater Mod Gem analysis & effective-GS potential engine (v2.2, reads `gear_rules.json` `mod_gem`).
 
-    - Enforces single-slot lock when any substat has `modified=True`.
-    - Enforces slot forbidden stats (Weapon forbids Def/Def%, Armor forbids Atk/Atk%) and main/sub uniqueness.
-    - Tiers roll-loss efficiency (`rolls==1` optimal, `rolls==2` high-value only, `rolls>=3` heavy loss).
-    - Computes `pre_mod_effective_gs`, `post_mod_effective_gs`, `effective_gs_gain`, `post_mod_reforged_es`.
+    - Splits Lv90 (`reforged_greater_ranges`) vs Lv88/unreforged Lv85 (`unreforged_greater_ranges`), rolls=1..6.
+    - Expected roll quality defaults to 0.50 (mean).
+    - Forbids swapping into/out of Speed by default, respects set-protected stats, enforces single-slot lock
+      when `modified=True`, checks effective GS gain & net total GS delta thresholds (and remod threshold).
+    - Filters Lv<=84, low rank, Heroic +0, and enhance < 9; +9/+12 requires passing yellow line & rolls==1;
+      rolls==2 is restricted to +15 high-value pieces.
     """
     b = _get_rules_bundle(rules, rules_path)
     r_wrap = {"_compiled_bundle": b}
     mg_cfg = b["mod_gem"]
-    ranges_tbl = b["mod_gem_ranges"]
     forbidden_map = b["mod_gem_forbidden"]
+    set_protected_map = b["mod_gem_set_protected"]
     tiers_cfg = mg_cfg["roll_efficiency_tiers"]
-    roll_quality = float(mg_cfg.get("expected_roll_quality", 0.75))
+    roll_quality = float(mg_cfg.get("expected_roll_quality", 0.50))
+    allow_spd = (
+        bool(mg_cfg.get("allow_speed_target_default", False))
+        if allow_speed_target is None
+        else bool(allow_speed_target)
+    )
+    min_eff_gain = float(mg_cfg.get("min_effective_gs_gain", 4.0))
+    min_net_delta = float(mg_cfg.get("min_net_total_gs_delta", -2.0))
+    min_remod_delta = float(mg_cfg.get("min_remod_net_total_gs_delta", 3.0))
+    min_remod_spd_gain = float(mg_cfg.get("min_remod_speed_gain", 1.5))
 
+    eff_lv, _ = _resolve_effective_level(item)
+    rank = str(item.get("rank") or "Epic")
     gear = str(item.get("gear") or "Weapon")
     set_name = str(item.get("set") or "")
     main_type = str((item.get("main") or {}).get("type") or "")
@@ -1014,10 +1078,16 @@ def recommend_mod_gem(
     spd = int(round(_spd_sub(item)))
     _, ref_es, _ = estimate_reforged_lv90(item, rules=r_wrap)
 
+    use_reforged_table = eff_lv >= 90
+    range_tier = "reforged" if use_reforged_table else "unreforged"
+    ranges_tbl = b["mod_gem_reforged_ranges"] if use_reforged_table else b["mod_gem_unreforged_ranges"]
+    reforged_ranges_tbl = b["mod_gem_reforged_ranges"]
+
     empty_res: dict[str, Any] = {
         "eligible": False,
         "recommended": False,
         "high_mod_potential": False,
+        "range_tier": range_tier,
         "locked_to_modified_slot": False,
         "modified_slot_index": None,
         "source_index": None,
@@ -1036,6 +1106,7 @@ def recommend_mod_gem(
         "effective_gs_gain": 0.0,
         "pre_mod_total_gs": total_gs,
         "post_mod_total_gs": total_gs,
+        "net_total_gs_delta": 0.0,
         "post_mod_reforged_es": ref_es,
         "warning": "",
         "suggestion": "",
@@ -1043,18 +1114,61 @@ def recommend_mod_gem(
     }
     if not subs:
         return empty_res
+    if rank not in ("Epic", "Heroic"):
+        empty_res["suggestion"] = "低品质装备不建议使用属性变换石"
+        return empty_res
+    if eff_lv <= 84:
+        empty_res["suggestion"] = f"Lv{eff_lv}<=84 旧装不建议使用属性变换石"
+        return empty_res
+    if rank == "Heroic" and enh == 0:
+        empty_res["suggestion"] = "紫装 +0 尚未开启第 4 条副词条，暂不评估属性变换石"
+        return empty_res
+    if enh < 9:
+        empty_res["suggestion"] = f"当前强化 +{enh} 未达 +9，暂不评估变换石潜能"
+        return empty_res
+
+    wip_passes_yellow = True
+    if enh < 15:
+        stage_wip = (enh // 3) * 3
+        _, yellow_wip, _ = _get_track_a_thresholds(
+            item=item,
+            rank=rank,
+            effective_level=eff_lv,
+            stage=stage_wip,
+            set_en=set_name,
+            gear=gear,
+            main_type=main_type,
+            flat_count=0,
+            set_tier="normal",
+            account_profile={"plus0_strictness_delta": 0.0},
+            bundle=b,
+        )
+        wip_passes_yellow = estimate_ingame_es(item, eff_lv, use_reforged=False, rules=r_wrap) >= yellow_wip
 
     modified_indices = [idx for idx, s in enumerate(subs) if _as_bool(s.get("modified", False))]
     locked_to_mod = bool(modified_indices)
     mod_slot_idx = modified_indices[0] if locked_to_mod else None
     eligible_indices = [mod_slot_idx] if locked_to_mod and mod_slot_idx is not None else list(range(len(subs)))
     forbidden_stats = forbidden_map.get(gear, set())
+    set_protected = set_protected_map.get(set_name, set())
 
-    full_cluster = _best_cluster_for_substats(subs, gear, main_type, set_name, b)
+    full_cluster = _best_cluster_for_substats(
+        subs,
+        gear,
+        main_type,
+        set_name,
+        b,
+        allow_speed_target=allow_spd,
+        protected_stats=set_protected,
+    )
     waste_indices: list[int] = []
     if not locked_to_mod:
         for idx in eligible_indices:
             stype = str(subs[idx].get("type") or "")
+            if stype == "Speed":
+                continue
+            if stype in set_protected:
+                continue
             if stype in FLAT_STATS or (full_cluster and stype not in full_cluster):
                 waste_indices.append(idx)
         if not waste_indices:
@@ -1068,7 +1182,7 @@ def recommend_mod_gem(
             )
             empty_res["pre_mod_effective_gs"] = eff_gs_all
             empty_res["post_mod_effective_gs"] = eff_gs_all
-            empty_res["suggestion"] = "副词条已同向协同，无需使用属性变换石"
+            empty_res["suggestion"] = "副词条已同向协同或均为核心/速度词条，无需使用属性变换石"
             return empty_res
         candidate_indices = waste_indices
     else:
@@ -1079,7 +1193,6 @@ def recommend_mod_gem(
 
     min_gs_r2 = float(tiers_cfg["2"].get("min_gs_for_roll2", 58.0))
     min_spd_r2 = int(tiers_cfg["2"].get("min_spd_for_roll2", 14))
-    eff_lv, _ = _resolve_effective_level(item)
 
     for idx in candidate_indices:
         src_sub = subs[idx]
@@ -1090,7 +1203,7 @@ def recommend_mod_gem(
             if src_sub.get("rolls") is not None
             else _estimate_rolls_for_reforge(src_sub)
         )
-        clamped_rolls = max(1, min(5, src_rolls))
+        clamped_rolls = max(1, min(6, src_rolls))
         other_subs = [s for j, s in enumerate(subs) if j != idx]
         other_types = {str(s.get("type") or "") for s in other_subs}
 
@@ -1102,6 +1215,8 @@ def recommend_mod_gem(
             b,
             forbidden_stats=forbidden_stats,
             occupied_stats=other_types,
+            allow_speed_target=allow_spd,
+            protected_stats=set_protected,
         )
         other_cohesive_cnt = sum(
             1 for s in other_subs if s.get("type") in target_cluster and s.get("type") not in FLAT_STATS
@@ -1119,23 +1234,22 @@ def recommend_mod_gem(
             t_info = tiers_cfg["1"]
             tier = t_info["tier"]
             tier_label = t_info["label"]
-            roll_ok = True
-            warning = ""
+            roll_ok = True if enh >= 15 else wip_passes_yellow
+            warning = "" if roll_ok else f"+{enh} 半成品未达黄/绿线，暂不建议评估变换石"
         elif src_rolls == 2:
             t_info = tiers_cfg["2"]
             tier = t_info["tier"]
             tier_label = t_info["label"]
-            is_high_val = (
-                total_gs >= min_gs_r2
-                or spd >= min_spd_r2
-                or (enh < 15 and estimate_ingame_es(item, eff_lv, rules=r_wrap) >= 45.0)
-            )
+            is_high_val = (enh >= 15) and (total_gs >= min_gs_r2 or spd >= min_spd_r2)
             roll_ok = is_high_val
-            warning = (
-                ""
-                if roll_ok
-                else f"「{STAT_ZH.get(src_type, src_type)}」已跳 2 次（轻折损），当前分数/速度未达主力门槛，暂不建议洗"
-            )
+            if enh < 15:
+                warning = f"「{STAT_ZH.get(src_type, src_type)}」已跳 2 次（rolls==2 仅限 +15 高分/高速主力装评估）"
+            else:
+                warning = (
+                    ""
+                    if roll_ok
+                    else f"「{STAT_ZH.get(src_type, src_type)}」已跳 2 次（轻折损），当前分数/速度未达主力门槛，暂不建议洗"
+                )
         else:
             t_info = tiers_cfg["3"]
             tier = t_info["tier"]
@@ -1147,23 +1261,31 @@ def recommend_mod_gem(
         fallback_stats = [
             "CriticalHitDamagePercent",
             "CriticalHitChancePercent",
-            "Speed",
             "AttackPercent",
             "HealthPercent",
             "DefensePercent",
             "EffectivenessPercent",
             "EffectResistancePercent",
+            "Speed",
         ]
         ordered_candidates = list(dict.fromkeys(preferred_stats + fallback_stats))
 
         for tgt_stat in ordered_candidates:
             if tgt_stat not in ranges_tbl:
                 continue
+            if clamped_rolls not in ranges_tbl[tgt_stat]:
+                continue
             if tgt_stat in forbidden_stats:
                 continue
             if tgt_stat == main_type:
                 continue
             if tgt_stat in other_types:
+                continue
+            if locked_to_mod and src_type == "Speed" and tgt_stat != "Speed":
+                continue
+            if tgt_stat == "Speed" and not allow_spd:
+                continue
+            if locked_to_mod and src_type in set_protected and tgt_stat != src_type:
                 continue
             if (not locked_to_mod) and tgt_stat == src_type:
                 continue
@@ -1179,22 +1301,38 @@ def recommend_mod_gem(
             eff_gain = round(post_eff_gs - pre_eff_gs, 1)
             src_raw_gs = _stat_gs_value(src_type, src_val, b)
             tgt_raw_gs = _stat_gs_value(tgt_stat, exp_val, b)
-            post_total_gs = round(total_gs - src_raw_gs + tgt_raw_gs, 1)
+            net_total_gs_delta = round(tgt_raw_gs - src_raw_gs, 1)
+            post_total_gs = round(total_gs + net_total_gs_delta, 1)
 
-            ref_src_gain = (
-                b["reforge_lv90_gains"].get(src_type, {}).get(min(6, src_rolls), 0)
-                if (eff_lv == 85 and enh >= 15)
-                else 0
-            )
-            ref_src_gs = _stat_gs_value(src_type, src_val + ref_src_gain, b)
-            post_mod_ref_es = round(ref_es - ref_src_gs + tgt_raw_gs, 1)
+            if _is_reforgeable_now(item):
+                ref_src_gain = b["reforge_lv90_gains"].get(src_type, {}).get(min(6, src_rolls), 0)
+                ref_src_gs = _stat_gs_value(src_type, src_val + ref_src_gain, b)
+                ref_lo, ref_hi = reforged_ranges_tbl[tgt_stat][clamped_rolls]
+                ref_tgt_exp = round(ref_lo + (ref_hi - ref_lo) * roll_quality, 1)
+                ref_tgt_gs = _stat_gs_value(tgt_stat, ref_tgt_exp, b)
+                post_mod_ref_es = round(ref_es - ref_src_gs + ref_tgt_gs, 1)
+            else:
+                post_mod_ref_es = round(ref_es - src_raw_gs + tgt_raw_gs, 1)
 
-            recommended = bool(roll_ok and tgt_in_cluster and eff_gain > 0)
+            gain_ok = (eff_gain >= min_eff_gain) and (net_total_gs_delta >= min_net_delta)
+            remod_reason = ""
+            if locked_to_mod:
+                if src_type == "Speed" and tgt_stat == "Speed" and (exp_val - src_val) < min_remod_spd_gain:
+                    gain_ok = False
+                    remod_reason = f"速度预期提升仅 +{exp_val - src_val:.1f} (<{min_remod_spd_gain})，不建议重洗"
+                elif net_total_gs_delta < min_remod_delta:
+                    gain_ok = False
+                    remod_reason = (
+                        f"已改装槽位重洗总GS净增仅 {net_total_gs_delta:+.1f} (<+{min_remod_delta:.1f})，不建议重洗"
+                    )
+
+            recommended = bool(roll_ok and tgt_in_cluster and gain_ok)
             high_potential = bool(
                 recommended
                 and src_rolls == 1
                 and other_cohesive_cnt >= 3
                 and (src_type in FLAT_STATS or not src_in_cluster)
+                and (enh >= 15 or (9 <= enh < 15 and wip_passes_yellow))
             )
 
             src_zh = STAT_ZH.get(src_type, src_type)
@@ -1202,20 +1340,27 @@ def recommend_mod_gem(
             unit = "%" if "Percent" in tgt_stat else ""
             stage_prefix = "建议+15后用上级变换石" if enh < 15 else "建议用上级变换石"
             lock_note = "（已转换槽位锁定，仅可重洗此条）" if locked_to_mod else ""
+            tier_tag = "Lv90重铸档" if use_reforged_table else "未重铸/Lv88档"
             if recommended:
                 suggestion = (
                     f"{stage_prefix}将「{src_zh}({src_rolls}跳)」换为「{tgt_zh}」"
-                    f"（上级石 {lo}-{hi}{unit}，有效GS {pre_eff_gs}->{post_eff_gs}，+{eff_gain}）{lock_note}"
+                    f"（{tier_tag}上级石 {lo}-{hi}{unit}，均值{exp_val}{unit}，有效GS {pre_eff_gs}->{post_eff_gs} +{eff_gain}，总GS {net_total_gs_delta:+.1f}）{lock_note}"
                 )
             elif warning:
                 suggestion = f"{warning}{lock_note}"
+            elif remod_reason:
+                suggestion = f"不建议重洗「{src_zh}({src_rolls}跳)」：{remod_reason}{lock_note}"
             else:
-                suggestion = f"不建议洗「{src_zh}({src_rolls}跳)」：换为「{tgt_zh}」有效收益不足（{eff_gain:+.1f}）{lock_note}"
+                suggestion = (
+                    f"不建议洗「{src_zh}({src_rolls}跳)」：换为「{tgt_zh}」净收益不足"
+                    f"（有效GS {eff_gain:+.1f}，总GS {net_total_gs_delta:+.1f}）{lock_note}"
+                )
 
             plan = {
                 "eligible": True,
                 "recommended": recommended,
                 "high_mod_potential": high_potential,
+                "range_tier": range_tier,
                 "locked_to_modified_slot": locked_to_mod,
                 "modified_slot_index": mod_slot_idx,
                 "source_index": idx,
@@ -1234,6 +1379,7 @@ def recommend_mod_gem(
                 "effective_gs_gain": eff_gain,
                 "pre_mod_total_gs": total_gs,
                 "post_mod_total_gs": post_total_gs,
+                "net_total_gs_delta": net_total_gs_delta,
                 "post_mod_reforged_es": post_mod_ref_es,
                 "warning": warning,
                 "suggestion": suggestion,
@@ -1245,13 +1391,43 @@ def recommend_mod_gem(
                 1 if tgt_in_cluster else 0,
                 -src_rolls,
                 eff_gain,
+                net_total_gs_delta,
                 post_eff_gs,
             )
             if best_rank_key is None or rank_key > best_rank_key:
                 best_rank_key = rank_key
                 best_plan = plan
 
-    return best_plan if best_plan is not None else empty_res
+    if best_plan is not None:
+        return best_plan
+
+    if locked_to_mod and mod_slot_idx is not None:
+        src_sub = subs[mod_slot_idx]
+        src_type = str(src_sub.get("type") or "")
+        src_val = float(src_sub.get("value") or 0)
+        src_rolls = (
+            max(1, int(src_sub["rolls"]))
+            if src_sub.get("rolls") is not None
+            else _estimate_rolls_for_reforge(src_sub)
+        )
+        src_zh = STAT_ZH.get(src_type, src_type)
+        t_key = "1" if src_rolls == 1 else ("2" if src_rolls == 2 else "3")
+        empty_res.update(
+            {
+                "eligible": True,
+                "locked_to_modified_slot": True,
+                "modified_slot_index": mod_slot_idx,
+                "source_index": mod_slot_idx,
+                "source_stat": src_type,
+                "source_stat_zh": src_zh,
+                "source_value": src_val,
+                "source_rolls": src_rolls,
+                "tier": tiers_cfg[t_key]["tier"],
+                "tier_label": tiers_cfg[t_key]["label"],
+                "suggestion": f"已转换槽位为「{src_zh}({src_rolls}跳)」，保持现状不建议重洗或改换其他属性（已转换槽位锁定）",
+            }
+        )
+    return empty_res
 
 
 def recommend_mod_candidates(
@@ -1260,13 +1436,23 @@ def recommend_mod_candidates(
     rules: dict[str, Any] | None = None,
     rules_path: str | os.PathLike[str] | None = None,
     min_enhance: int = 15,
+    profile: dict[str, Any] | None = None,
 ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
-    """Select and rank top gear candidates for Greater Mod Gems (1:1 parity with `gear_eval`)."""
+    """Select and rank top gear candidates for Greater Mod Gems (1:1 parity with `gear_eval`; filters stoploss)."""
     b = _get_rules_bundle(rules, rules_path)
     r_wrap = {"_compiled_bundle": b}
     mg_cfg = b["mod_gem"]
     min_gs = float(mg_cfg.get("min_p15_gs_for_top_list", 55.0))
     min_spd = int(mg_cfg.get("min_p15_spd_for_top_list", 13))
+    prof = (
+        profile
+        if profile is not None
+        else (
+            build_account_profile(items, rules=r_wrap)
+            if len(items) >= MIN_ITEMS_FOR_AUTO_CALIBRATION
+            else build_account_profile([], stage_override="mid_late", rules=r_wrap)
+        )
+    )
 
     results: list[tuple[dict[str, Any], dict[str, Any]]] = []
     for it in items:
@@ -1281,7 +1467,10 @@ def recommend_mod_candidates(
         spd = int(round(_spd_sub(it)))
         if min_enhance >= 15 and gs < min_gs and spd < min_spd:
             continue
-        mod_info = recommend_mod_gem(it, rules=r_wrap)
+        ev = evaluate_piece(it, profile=prof, rules=r_wrap)
+        if ev["verdict"].startswith("❌"):
+            continue
+        mod_info = ev["mod_potential"]
         if mod_info["recommended"]:
             results.append((it, mod_info))
 
@@ -1290,6 +1479,7 @@ def recommend_mod_candidates(
             1 if pair[1]["high_mod_potential"] else 0,
             -pair[1]["source_rolls"],
             pair[1]["effective_gs_gain"],
+            pair[1]["net_total_gs_delta"],
             pair[1]["post_mod_effective_gs"],
         ),
         reverse=True,
@@ -1346,9 +1536,7 @@ def build_account_profile(
         if eff_lv >= 85 and enh >= 15:
             lv85_plus15_gs.append(_substat_es_score(_stats_dict_from_item(it, use_reforged=False), b))
         if gear in speeds_by_slot:
-            spd = int(round(_spd_sub(it)))
-            if spd > 0:
-                speeds_by_slot[gear].append(spd)
+            speeds_by_slot[gear].append(int(round(_spd_sub(it))))
 
     median_gs = round(float(statistics.median(lv85_plus15_gs)), 1) if lv85_plus15_gs else 0.0
 
@@ -1518,7 +1706,11 @@ def _classify_set_tier(
     return "normal"
 
 
-def _inspect_catalog_herodata_stale(catalog: GameCatalog) -> dict[str, Any]:
+def _inspect_catalog_herodata_stale(
+    catalog: GameCatalog,
+    bundle: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    stale_days = int((bundle if bundle is not None else _get_rules_bundle())["herodata_stale_days"])
     herodata_path = catalog.data_dir / "cache" / "herodata.json"
     if not herodata_path.is_file():
         return {
@@ -1530,11 +1722,11 @@ def _inspect_catalog_herodata_stale(catalog: GameCatalog) -> dict[str, Any]:
     now_dt = dt.datetime.now(dt.timezone.utc)
     mtime_dt = dt.datetime.fromtimestamp(herodata_path.stat().st_mtime, tz=dt.timezone.utc)
     age_days = max(0, int((now_dt - mtime_dt).total_seconds() // 86400))
-    if age_days > HERODATA_STALE_DAYS:
+    if age_days > stale_days:
         return {
             "herodata_stale": True,
             "warnings": [
-                f"本地 herodata.json 距今已 {age_days} 天未更新（超过 {HERODATA_STALE_DAYS} 天阈值），建议运行 python scripts/sync_upstream.py check 检查同步上游数据。"
+                f"本地 herodata.json 距今已 {age_days} 天未更新（超过 {stale_days} 天阈值），建议运行 python scripts/sync_upstream.py check 检查同步上游数据。"
             ],
         }
     return {"herodata_stale": False, "warnings": []}
@@ -1644,7 +1836,7 @@ def _evaluate_speed_track(
     avg_spd_hit = 3.5 if effective_level >= 88 else 3.0
     spd_chances = steps_left if is_epic else existing_steps_left
     max_possible_spd = cur_spd + spd_chances * max_spd_roll
-    reforge_spd_est = 4 if (is_reforgeable(item) and max_possible_spd >= 16) else (3 if is_reforgeable(item) else 0)
+    reforge_spd_est = 4 if (_is_reforgeable(item) and max_possible_spd >= 16) else (3 if _is_reforgeable(item) else 0)
     max_reforged_spd = max_possible_spd + reforge_spd_est
 
     is_flat_right = gear in ("Necklace", "Ring") and main_type in FLAT_STATS
@@ -1809,7 +2001,7 @@ def _evaluate_speed_track(
         + spd_chances * avg_spd_hit * 1.8
         + SPEED_CHASE_BONUS_SETS.get(set_en, 0.0)
         + (8.0 if is_epic else 0.0)
-        + (3.0 if is_reforgeable(item) else 0.0)
+        + (3.0 if _is_reforgeable(item) else 0.0)
         + (10.0 if force_max_reforge else 0.0)
         - (6.0 if is_flat_right and not force_max_reforge else 0.0)
     )
@@ -2018,6 +2210,15 @@ def _disposal_hint(enh: int, eff_lv: int) -> str:
     return "出售换金币+强化粉"
 
 
+def _sanitize_stoploss_mod_advice(mod_info: dict[str, Any]) -> dict[str, Any]:
+    out = dict(mod_info)
+    if out.get("recommended") or out.get("high_mod_potential"):
+        out["suggestion"] = "装备已判止损，不建议使用属性变换石"
+    out["recommended"] = False
+    out["high_mod_potential"] = False
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Single-piece evaluator (100% parity with gear_eval.evaluate_piece)
 # ---------------------------------------------------------------------------
@@ -2068,6 +2269,7 @@ def evaluate_piece(
     mod_advice = recommend_mod_gem(item, rules=r_wrap)
 
     def _result(verdict: str, archetypes: list[str] | None = None) -> dict[str, Any]:
+        mod_out = _sanitize_stoploss_mod_advice(mod_advice) if verdict.startswith("❌") else dict(mod_advice)
         return {
             "verdict": verdict,
             "es": es,
@@ -2081,8 +2283,8 @@ def evaluate_piece(
             "reforged_gs": ref_gs,
             "reforged_es": ref_es,
             "reforged_spd": ref_spd,
-            "mod_advice": mod_advice,
-            "mod_potential": mod_advice,
+            "mod_advice": mod_out,
+            "mod_potential": mod_out,
             "rules_source": b["source"],
             "rule_version": b["rule_version"],
             "game_baseline": b["game_baseline"],
@@ -2096,6 +2298,76 @@ def evaluate_piece(
     # 1. Quality FIRST
     if rank not in ("Epic", "Heroic"):
         return _result(f"❌止损(品质为{RANK_ZH.get(rank, rank)}装，直接淘汰，建议{disposal})")
+
+    # 1.5 Lv85+ +15 finished gear: unified reforged ES / speed + dynamic cull_es + K8 + scarcity protection
+    if enh >= 15 and eff_lv >= 85:
+        cull_es = float(prof.get("reforge_min_es", REFORGE_MIN_ES_DEFAULT))
+        slot_spd_cut = int(
+            (prof.get("slot_speed_lines") or {})
+            .get(gear, {})
+            .get("spd_protect_line", 12 if gear in ("Weapon", "Helmet") else 13)
+        )
+        high_spd_p15 = (int(round(spd)) >= REFORGE_MIN_SPEED_HARD_PROTECT) or (ref_spd >= slot_spd_cut)
+        scarce_p15 = scarcity in ("unknown", "scarce") or (
+            set_name in b["relaxed_plus0_sets"] and gear == "Boots" and main_type == "Speed"
+        )
+        k_p15_cut = round(cull_es - scarce_tol, 1) if scarcity in ("scarce", "unknown") else cull_es
+        flat_right_p15 = gear in ("Necklace", "Ring", "Boots") and main_type in FLAT_STATS
+        strong_conflict_p15 = _is_strong_set_main_conflict(set_name, main_type, b)
+        eff_res_split_p15, _ = _check_eff_res_split_stoploss(item, eff_lv)
+        k_hits_p15 = _evaluate_k_rules(
+            item,
+            cur_es=ref_es,
+            yellow_es=k_p15_cut,
+            stage=15,
+            has_hard_conflict=strong_conflict_p15,
+            bad_right_main=flat_right_p15,
+            eff_res_split=eff_res_split_p15,
+            bundle=b,
+        )
+        archetypes_p15 = [desc for _, desc in k_hits_p15]
+        has_k8_p15 = any(code == "K8" for code, _ in k_hits_p15)
+        es_label = "重铸后ES" if _is_reforgeable_now(item) else "成品ES"
+        mod_tag_p15 = (
+            f"｜💎高变换潜能(换「{mod_advice['source_stat_zh']}」->「{mod_advice['target_stat_zh']}」有效GS≈{mod_advice['post_mod_effective_gs']})"
+            if mod_advice["high_mod_potential"]
+            else ""
+        )
+        if high_spd_p15:
+            return _result(
+                f"🔥+15高速保护(当前{int(spd)}速/重铸后{ref_spd}速，{es_label}={ref_es}){mod_tag_p15}",
+                archetypes_p15,
+            )
+        if has_k8_p15:
+            return _result(
+                f"💎+15单条极值保底({es_label}={ref_es}，命中K8极值，建议锁定留作特化散件){mod_tag_p15}",
+                archetypes_p15,
+            )
+        if ref_es >= round(cull_es + 5.0, 1):
+            return _result(
+                f"✅+15成品保留({es_label}={ref_es} >= {round(cull_es + 5.0, 1)}){mod_tag_p15}",
+                archetypes_p15,
+            )
+        if ref_es >= cull_es:
+            return _result(
+                f"⚠️+15重铸边缘观察({es_label}={ref_es}，处于{cull_es:.1f}-{cull_es + 4.9:.1f}区间，按需保留){mod_tag_p15}",
+                archetypes_p15,
+            )
+        if scarce_p15:
+            tag_u = f"{_set_display_name(set_name, b)}，" if scarcity == "unknown" else ""
+            return _result(
+                f"⚠️+15稀缺套保护({tag_u}{es_label}={ref_es} < 淘汰线{cull_es:.1f}，稀缺/缺位保底，人工复核){mod_tag_p15}",
+                archetypes_p15,
+            )
+        if mod_advice["high_mod_potential"] and mod_advice["post_mod_reforged_es"] >= cull_es:
+            return _result(
+                f"⚠️+15高变换潜能观察({es_label}={ref_es}，打变换石后预计ES={mod_advice['post_mod_reforged_es']} >= {cull_es:.1f}){mod_tag_p15}",
+                archetypes_p15,
+            )
+        return _result(
+            _protect_unknown(f"❌止损(+15{es_label}={ref_es} < 淘汰线{cull_es:.1f}且无高速/K8/稀缺保底，建议出售或萃取)"),
+            archetypes_p15,
+        )
 
     # 2. Track B speed chase
     spd_eval = _evaluate_speed_track(
@@ -2150,10 +2422,11 @@ def evaluate_piece(
         bundle=b,
     )
     eff_res_split, _ = _check_eff_res_split_stoploss(item, eff_lv)
+    k_yellow_cut = round(yellow_es - scarce_tol, 1) if scarcity in ("scarce", "unknown") else yellow_es
     k_hits = _evaluate_k_rules(
         item,
         cur_es=es,
-        yellow_es=yellow_es,
+        yellow_es=k_yellow_cut,
         stage=enh_stage,
         has_hard_conflict=strong_conflict,
         bad_right_main=flat_right,
@@ -2182,20 +2455,22 @@ def evaluate_piece(
         if not _non_flat_three_synergized(item, b):
             return _result(_protect_unknown(f"❌止损(紫装+0非赌速3条副词条未同向协同，建议{disposal})"))
 
-    # 10. Single-flat Lv85 Epic stage-split check
-    if flat_sub_count == 1 and rank == "Epic" and eff_lv <= 85 and not has_k8:
+    # 10. Single-flat Lv85+ Epic stage-split check (covers Lv85 and Lv88/90)
+    if flat_sub_count == 1 and rank == "Epic" and eff_lv >= 85 and not has_k8:
+        lv_tag = "85" if eff_lv == 85 else f"Lv{eff_lv}"
         if enh_stage == 0:
-            single_flat_cut0 = round(b["epic85_p0"]["single_flat"] + float(prof["plus0_strictness_delta"]), 1)
+            single_flat_base = b["epic88_single_flat_plus0"] if eff_lv >= 88 else b["epic85_p0"]["single_flat"]
+            single_flat_cut0 = round(single_flat_base + float(prof["plus0_strictness_delta"]), 1)
             if not _non_flat_three_synergized(item, b):
-                return _result(_protect_unknown(f"❌止损(单固定值85红其余3条未同向协同，建议{disposal})"))
+                return _result(_protect_unknown(f"❌止损(单固定值{lv_tag}红其余3条未同向协同，建议{disposal})"))
             if es < single_flat_cut0:
-                return _result(_protect_unknown(f"❌止损(单固定值85红+0估ES={es} < 单固门槛{single_flat_cut0}，建议{disposal})"))
+                return _result(_protect_unknown(f"❌止损(单固定值{lv_tag}红+0估ES={es} < 单固门槛{single_flat_cut0}，建议{disposal})"))
         elif enh_stage in (3, 6, 9, 12):
             flat_sub = next(s for s in (item.get("substats") or []) if s.get("type") in FLAT_STATS)
             flat_rolls = _sub_rolls(flat_sub, eff_lv)
             if flat_rolls >= 2:
-                return _result(_protect_unknown(f"❌止损(单固定值85红+{enh_stage}固定值已吸收跳数 rolls={flat_rolls}>=2，建议{disposal})"))
-            if es < green_es and not (es >= yellow_es and archetypes):
+                return _result(_protect_unknown(f"❌止损(单固定值{lv_tag}红+{enh_stage}固定值已吸收跳数 rolls={flat_rolls}>=2，建议{disposal})"))
+            if es < green_es and not (es >= k_yellow_cut and archetypes):
                 if scarcity in ("scarce", "unknown") and es >= round(yellow_es - scarce_tol, 1):
                     label = _set_display_name(set_name, b) if scarcity == "unknown" else "稀缺套"
                     return _result(
@@ -2203,7 +2478,7 @@ def evaluate_piece(
                         archetypes,
                     )
                 return _result(
-                    _protect_unknown(f"❌止损(单固定值85红+{enh_stage}估ES={es}未达绿线{green_es}且无跨界保底，建议{disposal})")
+                    _protect_unknown(f"❌止损(单固定值{lv_tag}红+{enh_stage}估ES={es}未达绿线{green_es}且无跨界保底，建议{disposal})")
                 )
 
     # 11. 0-flat four-uncohesive +0 Epic
@@ -2214,7 +2489,7 @@ def evaluate_piece(
             return _result("⚠️稀缺套观察(词条偏散，人工复核)")
         return _result(f"❌止损(无固值词条分裂四不像，建议{disposal})")
 
-    # 12. Track A green/yellow/red + K1-K8 + scarce grace + high mod potential tag
+    # 12. Track A green/yellow/red + K1-K8 + scarce grace (K1-K7 share scarce_tol) + high mod potential tag
     mod_tag = (
         f"｜💎高变换潜能(换「{mod_advice['source_stat_zh']}」->「{mod_advice['target_stat_zh']}」有效GS≈{mod_advice['post_mod_effective_gs']})"
         if mod_advice["high_mod_potential"]
@@ -2232,7 +2507,10 @@ def evaluate_piece(
             verdict = f"💎单条极值保底(估ES={es}，命中K8极值，建议锁定留作特化散件)"
         elif scarcity in ("scarce", "unknown") and es >= round(yellow_es - scarce_tol, 1):
             tag = f"{_set_display_name(set_name, b)}，" if scarcity == "unknown" else ""
-            verdict = f"⚠️稀缺套人工确认({tag}估ES={es}，距+{enh_stage}黄线{yellow_es}差<={scarce_tol}分，稀缺保护){mod_tag}"
+            if archetypes:
+                verdict = f"💎稀缺套+跨界保留({tag}估ES={es}，距+{enh_stage}黄线{yellow_es}差<={scarce_tol}分，稀缺宽容命中跨界保底){mod_tag}"
+            else:
+                verdict = f"⚠️稀缺套人工确认({tag}估ES={es}，距+{enh_stage}黄线{yellow_es}差<={scarce_tol}分，稀缺保护){mod_tag}"
         else:
             verdict = _protect_unknown(f"❌红灯止损(估ES={es} < +{enh_stage}黄线{yellow_es}，建议{disposal})")
 
@@ -2358,9 +2636,12 @@ def evaluate_enhance_and_reforge(
     plus15_retire_candidates: list[dict[str, Any]] = []
     mod_candidates: list[dict[str, Any]] = []
 
+    scanned_items_count = 0
     esh1_lv78_corrected_count = 0
+    total_esh1_lv78_corrected_count = 0
     reforge_filtered_low_es = 0
     locked_items_count = 0
+    total_locked_items_count = 0
 
     reforge_min_es = float(profile.get("reforge_min_es", REFORGE_MIN_ES_DEFAULT))
     plus0_delta = float(profile.get("plus0_strictness_delta", 0.0))
@@ -2373,11 +2654,11 @@ def evaluate_enhance_and_reforge(
     for item, meta_item in prepared:
         effective_level, level_corrected = _resolve_effective_level(item)
         if level_corrected:
-            esh1_lv78_corrected_count += 1
+            total_esh1_lv78_corrected_count += 1
 
         locked_flag = is_locked(item)
         if locked_flag:
-            locked_items_count += 1
+            total_locked_items_count += 1
 
         enhance = int(item.get("enhance") or 0)
         rank = str(item.get("rank") or "Epic")
@@ -2393,6 +2674,12 @@ def evaluate_enhance_and_reforge(
 
         if not include_equipped and equipped:
             continue
+
+        scanned_items_count += 1
+        if level_corrected:
+            esh1_lv78_corrected_count += 1
+        if locked_flag:
+            locked_items_count += 1
 
         cur_gs = calc_gs(item, rules=r_wrap)
         cur_es = estimate_ingame_es(item, effective_level, use_reforged=False, rules=r_wrap)
@@ -2413,6 +2700,36 @@ def evaluate_enhance_and_reforge(
 
         # --- Track C: +15 Reforge priority, +15 retirement audit & Top Mod Gem candidates ---
         if enhance >= 15:
+            k_p15_cut = round(reforge_min_es - scarce_grace, 1) if is_scarce else reforge_min_es
+            flat_right_15 = gear in ("Necklace", "Ring", "Boots") and main_type in FLAT_STATS
+            strong_conflict_15 = _is_strong_set_main_conflict(set_en, main_type, b)
+            eff_res_split_15, _ = _check_eff_res_split_stoploss(item, effective_level)
+            k_hits_15 = _evaluate_k_rules(
+                item,
+                cur_es=ref_es,
+                yellow_es=k_p15_cut,
+                stage=15,
+                has_hard_conflict=strong_conflict_15,
+                bad_right_main=flat_right_15,
+                eff_res_split=eff_res_split_15,
+                bundle=b,
+            )
+            k8_hit_15 = next((h for h in k_hits_15 if h[0] == "K8"), None)
+            p15_mod_rescued = bool(
+                mod_advice["high_mod_potential"] and mod_advice["post_mod_reforged_es"] >= reforge_min_es
+            )
+            p15_is_stoploss = (
+                rank not in ("Epic", "Heroic")
+                or (
+                    effective_level >= 85
+                    and not is_high_spd_15
+                    and k8_hit_15 is None
+                    and ref_es < reforge_min_es
+                    and not is_p15_scarce_protected
+                    and not p15_mod_rescued
+                )
+            )
+            brief_mod_15 = _sanitize_stoploss_mod_advice(mod_advice) if p15_is_stoploss else mod_advice
             brief_15 = _item_brief(
                 item,
                 catalog,
@@ -2424,7 +2741,7 @@ def evaluate_enhance_and_reforge(
                 reforged_es=ref_es,
                 cur_spd=cur_spd,
                 set_tier=set_tier,
-                mod_advice=mod_advice,
+                mod_advice=brief_mod_15,
                 bundle=b,
             )
 
@@ -2433,55 +2750,60 @@ def evaluate_enhance_and_reforge(
                 effective_level >= 85
                 and rank in ("Epic", "Heroic")
                 and (cur_gs >= min_p15_mod_gs or cur_spd >= min_p15_mod_spd)
-                and mod_advice["recommended"]
+                and not p15_is_stoploss
+                and brief_mod_15["recommended"]
             ):
                 mod_entry = dict(brief_15)
                 mod_entry.update(
                     {
-                        "source_stat": mod_advice["source_stat"],
-                        "source_stat_zh": mod_advice["source_stat_zh"],
-                        "source_rolls": mod_advice["source_rolls"],
-                        "target_stat": mod_advice["target_stat"],
-                        "target_stat_zh": mod_advice["target_stat_zh"],
-                        "expected_range": mod_advice["expected_range"],
-                        "expected_value": mod_advice["expected_value"],
-                        "pre_mod_effective_gs": mod_advice["pre_mod_effective_gs"],
-                        "post_mod_effective_gs": mod_advice["post_mod_effective_gs"],
-                        "effective_gs_gain": mod_advice["effective_gs_gain"],
-                        "post_mod_reforged_es": mod_advice["post_mod_reforged_es"],
-                        "high_mod_potential": mod_advice["high_mod_potential"],
-                        "tier": mod_advice["tier"],
-                        "tier_label": mod_advice["tier_label"],
-                        "suggestion": mod_advice["suggestion"],
-                        "fribbels_hint": mod_advice["fribbels_hint"],
+                        "range_tier": brief_mod_15["range_tier"],
+                        "source_stat": brief_mod_15["source_stat"],
+                        "source_stat_zh": brief_mod_15["source_stat_zh"],
+                        "source_rolls": brief_mod_15["source_rolls"],
+                        "target_stat": brief_mod_15["target_stat"],
+                        "target_stat_zh": brief_mod_15["target_stat_zh"],
+                        "expected_range": brief_mod_15["expected_range"],
+                        "expected_value": brief_mod_15["expected_value"],
+                        "pre_mod_effective_gs": brief_mod_15["pre_mod_effective_gs"],
+                        "post_mod_effective_gs": brief_mod_15["post_mod_effective_gs"],
+                        "effective_gs_gain": brief_mod_15["effective_gs_gain"],
+                        "net_total_gs_delta": brief_mod_15["net_total_gs_delta"],
+                        "post_mod_reforged_es": brief_mod_15["post_mod_reforged_es"],
+                        "high_mod_potential": brief_mod_15["high_mod_potential"],
+                        "tier": brief_mod_15["tier"],
+                        "tier_label": brief_mod_15["tier_label"],
+                        "suggestion": brief_mod_15["suggestion"],
+                        "fribbels_hint": brief_mod_15["fribbels_hint"],
                     }
                 )
                 mod_candidates.append(mod_entry)
 
-            if is_reforgeable_now(meta_item):
+            if _is_reforgeable_now(item) and rank in ("Epic", "Heroic"):
                 gs_gain = round(ref_gs - cur_gs, 1)
                 spd_gain = ref_spd - cur_spd
 
                 if ref_es < reforge_min_es and not is_high_spd_15 and not is_unknown_set:
                     reforge_filtered_low_es += 1
-                    if not equipped and not locked_flag and not is_p15_scarce_protected:
-                        # High-mod-potential +15 pieces whose post-mod reforged ES clears reforge_min_es are protected
-                        if not (
-                            mod_advice["high_mod_potential"]
-                            and mod_advice["post_mod_reforged_es"] >= reforge_min_es
-                        ):
-                            retire_entry = dict(brief_15)
-                            retire_entry.update(
-                                {
-                                    "action": "可淘汰低分+15",
-                                    "reforged_speed": ref_spd,
-                                    "reason": (
-                                        f"Lv90重铸预期ES={ref_es}<{reforge_min_es} 且速度({cur_spd}->{ref_spd})未达保护线({slot_spd_cut})，"
-                                        "未穿戴且未锁定，建议逐步清退"
-                                    ),
-                                }
-                            )
-                            plus15_retire_candidates.append(retire_entry)
+                    if (
+                        not equipped
+                        and not locked_flag
+                        and k8_hit_15 is None
+                        and not is_p15_scarce_protected
+                        and not p15_mod_rescued
+                    ):
+                        retire_entry = dict(brief_15)
+                        retire_entry["mod_advice"] = _sanitize_stoploss_mod_advice(mod_advice)
+                        retire_entry.update(
+                            {
+                                "action": "可淘汰低分+15",
+                                "reforged_speed": ref_spd,
+                                "reason": (
+                                    f"Lv90重铸预期ES={ref_es}<{reforge_min_es} 且速度({cur_spd}->{ref_spd})未达保护线({slot_spd_cut})，"
+                                    "无K8/稀缺保底，未穿戴且未锁定，建议逐步清退"
+                                ),
+                            }
+                        )
+                        plus15_retire_candidates.append(retire_entry)
                     continue
 
                 arch_name, synergy, main_mult = _best_archetype_synergy(item, b)
@@ -2516,9 +2838,9 @@ def evaluate_enhance_and_reforge(
                     reasons.append(f"已装备于{catalog.hero_zh(item.get('equippedByName'))}")
                 if is_unknown_set:
                     reasons.append("未知新套装，建议同步上游数据")
-                if mod_advice["high_mod_potential"]:
+                if brief_mod_15["high_mod_potential"]:
                     reasons.append(
-                        f"💎高变换潜能({mod_advice['source_stat_zh']}->{mod_advice['target_stat_zh']}，有效GS≈{mod_advice['post_mod_effective_gs']})"
+                        f"💎高变换潜能({brief_mod_15['source_stat_zh']}->{brief_mod_15['target_stat_zh']}，有效GS≈{brief_mod_15['post_mod_effective_gs']})"
                     )
 
                 tier = (
@@ -2543,27 +2865,32 @@ def evaluate_enhance_and_reforge(
                 )
                 reforge_candidates.append(entry)
             else:
-                # Non-reforgeable +15 (Lv70/78/88/90)
-                if not equipped and not locked_flag and not is_high_spd_15 and not is_unknown_set:
-                    low_old = effective_level <= 80 and cur_gs < 60.0
+                # Non-reforgeable +15 (<=Lv84, Gaveleet's, Lv88, Lv90) — protect K8 & cover <=Lv84 boundary
+                if (
+                    not equipped
+                    and not locked_flag
+                    and not is_high_spd_15
+                    and k8_hit_15 is None
+                    and not is_unknown_set
+                ):
+                    low_old = effective_level <= 84 and cur_gs < 60.0
                     low_hi = (
                         effective_level >= 85
-                        and cur_es < reforge_min_es
+                        and ref_es < reforge_min_es
+                        and ref_spd < 12
                         and not is_p15_scarce_protected
-                        and not (
-                            mod_advice["high_mod_potential"]
-                            and mod_advice["post_mod_reforged_es"] >= reforge_min_es
-                        )
+                        and not p15_mod_rescued
                     )
                     if low_old or low_hi:
                         retire_entry = dict(brief_15)
+                        retire_entry["mod_advice"] = _sanitize_stoploss_mod_advice(mod_advice)
                         retire_entry.update(
                             {
                                 "action": "可淘汰低分+15",
-                                "reforged_speed": cur_spd,
+                                "reforged_speed": ref_spd,
                                 "reason": (
-                                    f"Lv{effective_level}+15 估ES={cur_es}(GS={cur_gs}) 且速度{cur_spd}未达保护线，"
-                                    "未穿戴且未锁定，建议逐步清退"
+                                    f"Lv{effective_level}+15 估ES={ref_es}(GS={cur_gs}) 且速度{ref_spd}未达保护线，"
+                                    "无K8/稀缺保底，未穿戴且未锁定，建议逐步清退"
                                 ),
                             }
                         )
@@ -2593,6 +2920,7 @@ def evaluate_enhance_and_reforge(
         # Gate 1 (Quality FIRST): Rare / Good / Normal -> immediate stop-loss
         if rank in ("Rare", "Good", "Normal"):
             sl_entry = dict(brief)
+            sl_entry["mod_advice"] = _sanitize_stoploss_mod_advice(mod_advice)
             sl_entry.update(
                 {
                     "action": "止损分解",
@@ -2648,6 +2976,7 @@ def evaluate_enhance_and_reforge(
                 manual_review_candidates.append(mr_entry)
             else:
                 sl_entry = dict(brief)
+                sl_entry["mod_advice"] = _sanitize_stoploss_mod_advice(mod_advice)
                 note = "（Origin Lv78修正）" if level_corrected else ""
                 sl_entry.update(
                     {
@@ -2671,7 +3000,7 @@ def evaluate_enhance_and_reforge(
         steps_left, _ = _remaining_rolls(rank, enhance)
         avg_per_roll = AVG_GS_PER_ROLL_88 if effective_level >= 88 else AVG_GS_PER_ROLL_85
         projected_gs_15 = round(cur_gs + steps_left * avg_per_roll, 1)
-        est_reforge_bonus = 11.5 if is_reforgeable(item) else 0.0
+        est_reforge_bonus = 11.5 if _is_reforgeable(item) else 0.0
         projected_reforged_gs = round(projected_gs_15 + est_reforge_bonus, 1)
         projected_es_15 = round(
             cur_es
@@ -2680,7 +3009,7 @@ def evaluate_enhance_and_reforge(
             1,
         )
         projected_reforged_es = round(
-            projected_es_15 + (est_reforge_bonus + 2.5 if is_reforgeable(item) else 0.0),
+            projected_es_15 + (est_reforge_bonus + 2.5 if _is_reforgeable(item) else 0.0),
             1,
         )
 
@@ -2728,10 +3057,11 @@ def evaluate_enhance_and_reforge(
             )
             speed_candidates.append(spd_entry)
 
+        k_yellow_es = round(yellow_es - scarce_grace, 1) if is_scarce else yellow_es
         k_hits = _evaluate_k_rules(
             item,
             cur_es=cur_es,
-            yellow_es=yellow_es,
+            yellow_es=k_yellow_es,
             stage=stage,
             has_hard_conflict=bool(set_conflict_reason),
             bad_right_main=bad_right_main,
@@ -2752,29 +3082,31 @@ def evaluate_enhance_and_reforge(
             elif cur_es < heroic_cut0:
                 heroic_plus0_fail_reason = f"Lv{effective_level}紫装+0非赌速估算ES={cur_es}低于{heroic_cut0}，止损"
 
-        # Single-flat Lv85 Epic stage-split check
+        # Single-flat Lv85+ Epic stage-split check (covers Lv85 and Lv88/90)
         single_flat_fail_reason: str | None = None
         single_flat_manual_reason: str | None = None
-        if rank == "Epic" and effective_level <= 85 and flat_count == 1 and k8_hit is None:
+        if rank == "Epic" and effective_level >= 85 and flat_count == 1 and k8_hit is None:
+            lv_tag = "85" if effective_level == 85 else f"Lv{effective_level}"
             if stage == 0:
-                sf_cut0 = round(b["epic85_p0"]["single_flat"] + plus0_delta, 1)
+                sf_base = b["epic88_single_flat_plus0"] if effective_level >= 88 else b["epic85_p0"]["single_flat"]
+                sf_cut0 = round(sf_base + plus0_delta, 1)
                 if not _non_flat_three_synergized(item, b):
-                    single_flat_fail_reason = "85红装+0含1条固定值且其余3条非同向协同(或与右三主属不兼容)，常规轨止损"
+                    single_flat_fail_reason = f"{lv_tag}红装+0含1条固定值且其余3条非同向协同(或与右三主属不兼容)，常规轨止损"
                 elif cur_es < sf_cut0:
-                    single_flat_fail_reason = f"85红装+0含1条固定值，估算ES={cur_es}低于绿线{sf_cut0}，常规轨止损"
+                    single_flat_fail_reason = f"{lv_tag}红装+0含1条固定值，估算ES={cur_es}低于单固门槛{sf_cut0}，常规轨止损"
             elif stage in (3, 6, 9, 12):
                 flat_sub = next(s for s in (item.get("substats") or []) if str(s.get("type") or "") in FLAT_STATS)
                 flat_rolls = _sub_rolls(flat_sub, effective_level)
                 if flat_rolls >= 2:
-                    single_flat_fail_reason = f"单固定值85红+{stage}固定值已吸收跳数(rolls={flat_rolls}≥2)，常规轨止损"
-                elif cur_es < green_es and not (cur_es >= yellow_es and k_hits):
+                    single_flat_fail_reason = f"单固定值{lv_tag}红+{stage}固定值已吸收跳数(rolls={flat_rolls}≥2)，常规轨止损"
+                elif cur_es < green_es and not (cur_es >= k_yellow_es and k_hits):
                     if is_scarce and cur_es >= round(yellow_es - scarce_grace, 1):
                         single_flat_manual_reason = (
                             f"稀缺套({brief['set_zh']})单固定值0跳+{stage}估ES={cur_es}接近绿/黄线，降级人工复核"
                         )
                     else:
                         single_flat_fail_reason = (
-                            f"单固定值85红+{stage}估ES={cur_es}未达绿线{green_es}且无跨界保底，常规轨止损"
+                            f"单固定值{lv_tag}红+{stage}估ES={cur_es}未达绿线{green_es}且无跨界保底，常规轨止损"
                         )
 
         epic_plus0_uncohesive = (
@@ -2875,12 +3207,21 @@ def evaluate_enhance_and_reforge(
                 )
         else:
             if is_scarce and cur_es >= round(yellow_es - scarce_grace, 1):
-                manual_review = True
-                action = "人工复核(未知新套装保护)" if is_unknown_set else "人工复核(稀缺套保护)"
-                reason = (
-                    f"{tier_profile} +{enhance}估算ES={cur_es}距黄线{yellow_es}差≤{scarce_grace}分，"
-                    f"因属稀缺套({brief['set_zh']})降级人工复核防误杀{mod_note}"
-                )
+                if primary_k is not None:
+                    k_rule_code = primary_k[0]
+                    action = f"跨界保底({primary_k[0]}·稀缺宽容)"
+                    reason = (
+                        f"{primary_k[1]}；{tier_profile} +{enhance}估算ES={cur_es}距黄线{yellow_es}差≤{scarce_grace}分，"
+                        f"稀缺套({brief['set_zh']})宽容命中跨界保底{mod_note}"
+                    )
+                    normal_score += 8.0
+                else:
+                    manual_review = True
+                    action = "人工复核(未知新套装保护)" if is_unknown_set else "人工复核(稀缺套保护)"
+                    reason = (
+                        f"{tier_profile} +{enhance}估算ES={cur_es}距黄线{yellow_es}差≤{scarce_grace}分，"
+                        f"因属稀缺套({brief['set_zh']})降级人工复核防误杀{mod_note}"
+                    )
             else:
                 action = "止损分解"
                 stoploss_type = "低于ES止损线"
@@ -2896,6 +3237,8 @@ def evaluate_enhance_and_reforge(
             reason = f"未知新套装({set_en})默认按稀缺套保护，绝不误杀；建议同步上游数据（原判：{reason}）"
 
         normal_entry = dict(brief)
+        if action == "止损分解" and not speed_passed:
+            normal_entry["mod_advice"] = _sanitize_stoploss_mod_advice(mod_advice)
         normal_entry.update(
             {
                 "action": action,
@@ -2937,12 +3280,13 @@ def evaluate_enhance_and_reforge(
             1 if x["high_mod_potential"] else 0,
             -x["source_rolls"],
             x["effective_gs_gain"],
+            x["net_total_gs_delta"],
             x["post_mod_effective_gs"],
         ),
         reverse=True,
     )
 
-    hd_info = herodata_status if herodata_status is not None else _inspect_catalog_herodata_stale(catalog)
+    hd_info = herodata_status if herodata_status is not None else _inspect_catalog_herodata_stale(catalog, b)
     hd_warnings = list(hd_info.get("warnings") or [])
     unknown_sets = list(profile.get("unknown_sets") or [])
     if unknown_sets:
@@ -2959,9 +3303,12 @@ def evaluate_enhance_and_reforge(
             "game_baseline": b["game_baseline"],
             "last_verified": b["last_verified"],
             "score_unit": "ES(游戏内估算，重铸榜同时提供GS与Lv90重铸ES)",
-            "total_items_scanned": len(prepared),
+            "total_items_scanned": scanned_items_count,
+            "total_items_in_inventory": len(prepared),
             "esh1_lv78_corrected_count": esh1_lv78_corrected_count,
+            "total_esh1_lv78_corrected_count": total_esh1_lv78_corrected_count,
             "locked_items_count": locked_items_count,
+            "total_locked_items_count": total_locked_items_count,
             "enhance_normal_candidates": len(normal_candidates),
             "enhance_manual_review_candidates": len(manual_review_candidates),
             "enhance_stoploss_candidates": len(stoploss_candidates),

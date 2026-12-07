@@ -19,16 +19,16 @@
 | [local_mcp/i18n.py](../local_mcp/i18n.py) | 中英双语目录与 `setBaseStats`/`setArtifactStats` 构造器 |
 | [local_mcp/augmenter.py](../local_mcp/augmenter.py) | 纯 Python 复刻 `ItemAugmenter`、重铸预测、WSS/GS、优先过滤与变换石模拟 |
 | [local_mcp/backend.py](../local_mcp/backend.py) | `backend.jar` HTTP 协议客户端与无头托管生命周期管理 |
-| [local_mcp/gear_rules.json](../local_mcp/gear_rules.json) | 内置回退版装备评估单一规则真源副本（未设 `E7_GEAR_RULES_PATH` 时自动回退，含 ES 锚点、11 协同簇、轨道 B `+9 >=12` 速保护、K1–K8、账号阶段与上级变换石表） |
-| [local_mcp/evaluator.py](../local_mcp/evaluator.py) | 单一规则真源驱动的 v2.1 强化止损、重铸与属性变换石（Mod Gem）评估引擎（支持 `E7_GEAR_RULES_PATH` 覆盖与 `rules_source` 回报、`+9` 非鞋 `>=12` 速保护、`recommend_mod_gem` / `mod_candidates_top` / 单件 `mod_advice`、`AccountProfile` 动态校准与未知新套装防误杀） |
-| [local_mcp/service.py](../local_mcp/service.py) | 9 项核心业务编排、全局零冲突校验、备份回滚与 `herodata.json` 90 天时效/新英雄缺失提醒 |
+| [local_mcp/gear_rules.json](../local_mcp/gear_rules.json) | 内置回退版装备评估单一规则真源副本（v2.2，未设 `E7_GEAR_RULES_PATH` 时自动回退，含 ES 锚点、11 协同簇、轨道 B `+9 >=12` 速保护、K1–K8、账号阶段、30 天 `herodata_stale_days` 与双表上级变换石 `rolls=1..6`） |
+| [local_mcp/evaluator.py](../local_mcp/evaluator.py) | 单一规则真源驱动的 v2.2 强化止损、重铸与属性变换石（Mod Gem）评估引擎（支持 `E7_GEAR_RULES_PATH` 覆盖与 `rules_source` 回报、`+9` 非鞋 `>=12` 速保护、双表变换石禁洗速度与净收益门槛、Lv88 单固 `+0` 拦截、`+15` K8 保底与 `<=Lv84` 旧装边界、`AccountProfile` 动态校准与未知新套装防误杀） |
+| [local_mcp/service.py](../local_mcp/service.py) | 9 项核心业务编排、全局零冲突校验、备份回滚与 `herodata.json` 动态时效（默认 30 天，读自 `gear_rules.json`）/新英雄缺失提醒 |
 | [local_mcp/mcp_server.py](../local_mcp/mcp_server.py) | MCP 协议握手、参数校验与工具分发 |
 | [local_mcp/cli.py](../local_mcp/cli.py) | CLI 参数解析与 JSON 输出 |
 | [scripts/sync_upstream.py](../scripts/sync_upstream.py) | `upstream/main` 更新检查、英雄/神器/语言变更分类与安全 rebase 同步 |
 | [scripts/deploy_local_app.py](../scripts/deploy_local_app.py) | Java 8 编译最新 24 套装 `backend.jar`、纯 Python 流式更新本地桌面端 `app.asar` 与数据（含自动备份与回滚） |
 | [scripts/verify.py](../scripts/verify.py) | `weicoz-verify` 自建验证运行器（快检/全检/目标桌面端验收 + 唯一结论行 + 戳记） |
-| [tests_mcp/golden_cases.json](../tests_mcp/golden_cases.json) | 跨仓同步的 35 条脱敏黄金回归夹具（支持 `E7_GOLDEN_CASES_PATH` 覆盖，校验与 `weicoz-epic-seven` 100% 零漂移） |
-| [tests_mcp/test_offline.py](../tests_mcp/test_offline.py) | 离线单元测试（MCP 握手、参数校验、零冲突、备份回滚、单一真源 `E7_GEAR_RULES_PATH`、35 条黄金回归、变换石规则、`+9 12速` 保护、上游检测、ASAR 补丁） |
+| [tests_mcp/golden_cases.json](../tests_mcp/golden_cases.json) | 跨仓同步的 47 条脱敏黄金回归夹具（v2.2，支持 `E7_GOLDEN_CASES_PATH` 覆盖，校验与 `weicoz-epic-seven` 100% 零漂移） |
+| [tests_mcp/test_offline.py](../tests_mcp/test_offline.py) | 离线单元测试（MCP 握手、参数校验、零冲突、备份回滚、单一真源 `E7_GEAR_RULES_PATH`、47 条黄金回归、v2.2 双表变换石与 P0/P1 回归、`+9 12速` 保护、上游检测、ASAR 补丁） |
 | [tests_mcp/test_e2e_backend.py](../tests_mcp/test_e2e_backend.py) | 真实 `backend.jar` + 临时副本端到端实测 |
 
 ## 文档链接

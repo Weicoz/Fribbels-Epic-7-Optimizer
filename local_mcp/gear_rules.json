@@ -1,6 +1,6 @@
 {
   "_description": "《第七史诗》装备强化止损、账号成长自适应与游戏内自动整理单一规则真源（Single Source of Truth）。由 weicoz-epic-seven 维护，供 gear_eval.py、unified_driver.py、AutoEpicSeven 与 Fribbels MCP 零耦合共享。",
-  "rule_version": "2.1",
+  "rule_version": "2.2",
   "game_baseline": "Origin-2026.12",
   "last_verified": "2026-12-08",
   "herodata_stale_days": 30,
@@ -225,6 +225,7 @@
       "yellow": {"0": 22.0, "3": 32.0, "6": 43.0, "9": 54.0, "12": 66.0, "15": 78.0}
     },
     "epic_88_plus": {
+      "single_flat_plus0": 31.0,
       "green":  {"0": 29.0, "3": 40.0, "6": 52.0, "9": 64.0, "12": 76.0, "15": 90.0},
       "yellow": {"0": 27.0, "3": 37.0, "6": 48.0, "9": 60.0, "12": 72.0, "15": 84.0}
     },
@@ -440,24 +441,50 @@
     }
   },
 
-  "_comment_mod_gem": "上级变换石（Greater Mod Gem）权威规则：覆盖 Lv85重铸/Lv88/Lv90 按跳数 rolls=1..5 数值区间（与 Fribbels reforged.greater 零漂移对齐）、部位禁区（武器禁防/防%、衣服禁攻/攻%）、主/副词条唯一性约束与跳数折损分级。",
+  "_comment_mod_gem": "上级变换石（Greater Mod Gem）权威规则（v2.2）：严格拆分 reforged（Lv90 及重铸后视角）与 unreforged（Lv88 不可重铸 & Lv85 未重铸）双表并补齐 rolls=1..6（与 Fribbels constants.js 零漂移对齐）；expected_roll_quality=0.50（均值口径）；禁洗速度、尊重套装核心定位、扣源词条净收益门槛与已改装槽位重洗门槛。",
   "mod_gem": {
-    "greater_ranges": {
-      "AttackPercent":            {"1": [5, 9],     "2": [10, 14],  "3": [14, 18],  "4": [18, 22],  "5": [22, 25]},
-      "HealthPercent":            {"1": [5, 9],     "2": [10, 14],  "3": [14, 18],  "4": [18, 22],  "5": [22, 25]},
-      "DefensePercent":           {"1": [5, 9],     "2": [10, 14],  "3": [14, 18],  "4": [18, 22],  "5": [22, 25]},
-      "EffectivenessPercent":     {"1": [5, 9],     "2": [10, 14],  "3": [14, 18],  "4": [18, 22],  "5": [22, 25]},
-      "EffectResistancePercent":  {"1": [5, 9],     "2": [10, 14],  "3": [14, 18],  "4": [18, 22],  "5": [22, 25]},
-      "CriticalHitChancePercent": {"1": [3, 5],     "2": [5, 8],    "3": [8, 11],   "4": [11, 14],  "5": [14, 16]},
-      "CriticalHitDamagePercent": {"1": [5, 8],     "2": [8, 11],   "3": [11, 15],  "4": [15, 19],  "5": [19, 22]},
-      "Speed":                    {"1": [2, 4],     "2": [4, 6],    "3": [6, 8],    "4": [8, 11],   "5": [10, 13]},
-      "Attack":                   {"1": [44, 58],   "2": [72, 99],  "3": [101, 134],"4": [123, 153],"5": [149, 184]},
-      "Health":                   {"1": [214, 259], "2": [347, 448],"3": [490, 590],"4": [602, 685],"5": [715, 858]},
-      "Defense":                  {"1": [37, 44],   "2": [50, 79],  "3": [78, 103], "4": [96, 116], "5": [118, 142]}
+    "reforged_greater_ranges": {
+      "AttackPercent":            {"1": [5, 9],     "2": [10, 14],  "3": [14, 18],  "4": [18, 22],  "5": [22, 25],  "6": [24, 27]},
+      "HealthPercent":            {"1": [5, 9],     "2": [10, 14],  "3": [14, 18],  "4": [18, 22],  "5": [22, 25],  "6": [24, 27]},
+      "DefensePercent":           {"1": [5, 9],     "2": [10, 14],  "3": [14, 18],  "4": [18, 22],  "5": [22, 25],  "6": [24, 27]},
+      "EffectivenessPercent":     {"1": [5, 9],     "2": [10, 14],  "3": [14, 18],  "4": [18, 22],  "5": [22, 25],  "6": [24, 27]},
+      "EffectResistancePercent":  {"1": [5, 9],     "2": [10, 14],  "3": [14, 18],  "4": [18, 22],  "5": [22, 25],  "6": [24, 27]},
+      "CriticalHitChancePercent": {"1": [3, 5],     "2": [5, 8],    "3": [8, 11],   "4": [11, 14],  "5": [14, 16],  "6": [16, 18]},
+      "CriticalHitDamagePercent": {"1": [5, 8],     "2": [8, 11],   "3": [11, 15],  "4": [15, 19],  "5": [19, 22],  "6": [21, 24]},
+      "Speed":                    {"1": [2, 4],     "2": [4, 6],    "3": [6, 8],    "4": [8, 11],   "5": [10, 13],  "6": [11, 14]},
+      "Attack":                   {"1": [44, 58],   "2": [72, 99],  "3": [101, 134],"4": [123, 153],"5": [149, 184],"6": [194, 217]},
+      "Health":                   {"1": [214, 259], "2": [347, 448],"3": [490, 590],"4": [602, 685],"5": [715, 858],"6": [897, 995]},
+      "Defense":                  {"1": [37, 44],   "2": [50, 79],  "3": [78, 103], "4": [96, 116], "5": [118, 142],"6": [148, 165]}
+    },
+    "unreforged_greater_ranges": {
+      "AttackPercent":            {"1": [4, 8],     "2": [7, 11],   "3": [10, 14],  "4": [13, 17],  "5": [15, 18],  "6": [16, 19]},
+      "HealthPercent":            {"1": [4, 8],     "2": [7, 11],   "3": [10, 14],  "4": [13, 17],  "5": [15, 18],  "6": [16, 19]},
+      "DefensePercent":           {"1": [4, 8],     "2": [7, 11],   "3": [10, 14],  "4": [13, 17],  "5": [15, 18],  "6": [16, 19]},
+      "EffectivenessPercent":     {"1": [4, 8],     "2": [7, 11],   "3": [10, 14],  "4": [13, 17],  "5": [15, 18],  "6": [16, 19]},
+      "EffectResistancePercent":  {"1": [4, 8],     "2": [7, 11],   "3": [10, 14],  "4": [13, 17],  "5": [15, 18],  "6": [16, 19]},
+      "CriticalHitChancePercent": {"1": [2, 4],     "2": [3, 6],    "3": [5, 8],    "4": [7, 10],   "5": [9, 11],   "6": [10, 12]},
+      "CriticalHitDamagePercent": {"1": [4, 7],     "2": [6, 9],    "3": [8, 12],   "4": [11, 15],  "5": [13, 16],  "6": [14, 17]},
+      "Speed":                    {"1": [2, 4],     "2": [3, 5],    "3": [4, 6],    "4": [5, 8],    "5": [6, 9],    "6": [7, 10]},
+      "Attack":                   {"1": [33, 47],   "2": [50, 77],  "3": [68, 101], "4": [79, 109], "5": [94, 129], "6": [128, 151]},
+      "Health":                   {"1": [158, 203], "2": [235, 336],"3": [322, 422],"4": [378, 461],"5": [435, 578],"6": [561, 659]},
+      "Defense":                  {"1": [28, 35],   "2": [32, 61],  "3": [51, 76],  "4": [60, 80],  "5": [73, 97],  "6": [94, 111]}
     },
     "slot_forbidden_stats": {
       "Weapon": ["Defense", "DefensePercent"],
       "Armor": ["Attack", "AttackPercent"]
+    },
+    "set_protected_stats": {
+      "HitSet": ["EffectivenessPercent"],
+      "WeakeningSet": ["EffectivenessPercent"],
+      "ResistSet": ["EffectResistancePercent"],
+      "CriticalSet": ["CriticalHitChancePercent", "CriticalHitDamagePercent"],
+      "DestructionSet": ["CriticalHitChancePercent", "CriticalHitDamagePercent"],
+      "PenetrationSet": ["CriticalHitChancePercent", "CriticalHitDamagePercent"],
+      "TorrentSet": ["CriticalHitChancePercent", "CriticalHitDamagePercent"],
+      "FervorSet": ["CriticalHitChancePercent", "CriticalHitDamagePercent"],
+      "AttackSet": ["AttackPercent"],
+      "HealthSet": ["HealthPercent"],
+      "DefenseSet": ["DefensePercent"]
     },
     "roll_efficiency_tiers": {
       "1": {
@@ -470,7 +497,7 @@
         "recommended": true,
         "min_gs_for_roll2": 58.0,
         "min_spd_for_roll2": 14,
-        "label": "轻折损（仅高分/高速主力件推荐）"
+        "label": "轻折损（仅+15高分/高速主力件推荐）"
       },
       "3": {
         "tier": "heavy_loss",
@@ -478,7 +505,12 @@
         "label": "折损极大（不建议洗）"
       }
     },
-    "expected_roll_quality": 0.75,
+    "expected_roll_quality": 0.50,
+    "allow_speed_target_default": false,
+    "min_effective_gs_gain": 4.0,
+    "min_net_total_gs_delta": -2.0,
+    "min_remod_net_total_gs_delta": 3.0,
+    "min_remod_speed_gain": 1.5,
     "min_p15_gs_for_top_list": 55.0,
     "min_p15_spd_for_top_list": 13
   }
