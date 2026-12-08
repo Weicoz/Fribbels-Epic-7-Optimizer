@@ -20,7 +20,7 @@
 | [local_mcp/augmenter.py](../local_mcp/augmenter.py) | 纯 Python 复刻 `ItemAugmenter`、重铸预测、WSS/GS、优先过滤与变换石模拟 |
 | [local_mcp/backend.py](../local_mcp/backend.py) | `backend.jar` HTTP 协议客户端与无头托管生命周期管理 |
 | [local_mcp/gear_rules.json](../local_mcp/gear_rules.json) | 内置回退版装备评估单一规则真源副本（v2.2，对齐 `weicoz-epic-seven` v1.2.1，未设 `E7_GEAR_RULES_PATH` 时自动回退，含 ES 锚点、11 协同簇、紫装 `+12` 黄线 `65.5`、轨道 B `+9 >=12` 速保护、K1–K8、账号阶段、30 天 `herodata_stale_days`、双表上级变换石 `rolls=1..6` 与 `min_reserve` 预留底线） |
-| [local_mcp/evaluator.py](../local_mcp/evaluator.py) | 单一规则真源驱动的高速强化止损、重铸与属性变换石评估引擎（11-bit 位掩码协同簇 + 预编译 O(1) 查表 + 惰性规则缓存，从 3,341 LOC 精简至 ~1,208 LOC，全量 1,897 件实盘评估提速 18x–42x，与 `weicoz-epic-seven/scripts/gear_eval.py` v1.2.1 0 差异） |
+| [local_mcp/evaluator.py](../local_mcp/evaluator.py) | 单一规则真源驱动的高速强化止损、重铸与属性变换石评估引擎（11-bit 位掩码协同簇 + 预编译 O(1) 查表 + 惰性规则缓存；标准 120 列折行 3,495 LOC，`local_mcp/` 全量由 7,683 LOC 去重至 7,062 LOC，全量 1,897 件实盘评估提速 18x–42x，与 `weicoz-epic-seven/scripts/gear_eval.py` v1.2.1 0 差异） |
 | [local_mcp/service.py](../local_mcp/service.py) | 9 项核心业务编排、全局零冲突校验、备份回滚与 `herodata.json` 动态时效（默认 30 天，读自 `gear_rules.json`）/新英雄缺失提醒 |
 | [local_mcp/mcp_server.py](../local_mcp/mcp_server.py) | MCP 协议握手、参数校验与表驱动工具分发 |
 | [local_mcp/cli.py](../local_mcp/cli.py) | CLI 参数解析与 JSON 输出 |

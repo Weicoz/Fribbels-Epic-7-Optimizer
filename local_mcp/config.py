@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-import os, platform, shutil, subprocess
+import os
+import platform
+import shutil
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,7 +20,10 @@ def _windows_documents_dir() -> Path | None:
         return None
     try:
         import winreg  # type: ignore[import-not-found]
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as key:
+
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
+        ) as key:
             expanded = os.path.expandvars(str(winreg.QueryValueEx(key, "Personal")[0]))
             return Path(expanded) if expanded else None
     except Exception:
@@ -28,7 +34,9 @@ def detect_saves_dir() -> Path:
     if env_dir := os.environ.get("FRIBBELS_SAVES_DIR", "").strip():
         return Path(env_dir).expanduser()
     win_docs = _windows_documents_dir()
-    cands = ([win_docs / "FribbelsOptimizerSaves"] if win_docs else []) + [Path.home() / "Documents/FribbelsOptimizerSaves"]
+    cands = ([win_docs / "FribbelsOptimizerSaves"] if win_docs else []) + [
+        Path.home() / "Documents/FribbelsOptimizerSaves"
+    ]
     return next((c for c in cands if c.is_dir()), cands[0])
 
 
@@ -40,7 +48,11 @@ def detect_backend_jar(repo_dir: Path = ROOT_DIR) -> Path | None:
         cands.append(Path(env_install).expanduser() / "data/jar/backend.jar")
     cands += [repo_dir / "data/jar/backend.jar", repo_dir / "backend/target/backend.jar"]
     if platform.system() == "Windows":
-        cands += [Path(b) / sub / "data/jar/backend.jar" for k, sub in (("LOCALAPPDATA", "Programs/FribbelsE7Optimizer"), ("ProgramFiles", "FribbelsE7Optimizer")) if (b := os.environ.get(k, ""))]
+        cands += [
+            Path(b) / sub / "data/jar/backend.jar"
+            for k, sub in (("LOCALAPPDATA", "Programs/FribbelsE7Optimizer"), ("ProgramFiles", "FribbelsE7Optimizer"))
+            if (b := os.environ.get(k, ""))
+        ]
     return next((c for c in cands if c.is_file()), None)
 
 
@@ -60,7 +72,12 @@ def detect_java_bin() -> Path | None:
         return Path(on_path)
     roots = [Path.home() / ".jdks"]
     if sys_name == "Windows":
-        roots += [Path(b) / sub for k in ("ProgramFiles", "ProgramFiles(x86)") if (b := os.environ.get(k, "")) for sub in _WIN_JVM_VENDORS]
+        roots += [
+            Path(b) / sub
+            for k in ("ProgramFiles", "ProgramFiles(x86)")
+            if (b := os.environ.get(k, ""))
+            for sub in _WIN_JVM_VENDORS
+        ]
     else:
         roots.append(Path("/Library/Java/JavaVirtualMachines" if sys_name == "Darwin" else "/usr/lib/jvm"))
     rels = (Path("bin") / exe, Path("jre/bin") / exe, Path("Contents/Home/bin") / exe)
@@ -81,9 +98,16 @@ def probe_java_version(java_bin: Path | None) -> dict[str, object]:
     if java_bin is None or not java_bin.is_file():
         return {"available": False, "path": str(java_bin) if java_bin else None, "version": None, "is_64bit": None}
     try:
-        proc = subprocess.run([str(java_bin), "-version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
+        proc = subprocess.run(
+            [str(java_bin), "-version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10
+        )
         raw = (proc.stderr or proc.stdout or "").strip()
-        return {"available": proc.returncode == 0, "path": str(java_bin), "version": raw.splitlines()[0] if raw else "", "is_64bit": "64-bit" in raw.lower()}
+        return {
+            "available": proc.returncode == 0,
+            "path": str(java_bin),
+            "version": raw.splitlines()[0] if raw else "",
+            "is_64bit": "64-bit" in raw.lower(),
+        }
     except Exception as exc:
         return {"available": False, "path": str(java_bin), "version": None, "is_64bit": None, "error": str(exc)}
 
@@ -100,16 +124,23 @@ class RuntimeConfig:
     http_timeout: float = 120.0
 
     @classmethod
-    def from_env(cls, *, repo_dir: Path | None = None, backend_url: str | None = None, saves_dir: Path | None = None) -> "RuntimeConfig":
+    def from_env(
+        cls, *, repo_dir: Path | None = None, backend_url: str | None = None, saves_dir: Path | None = None
+    ) -> "RuntimeConfig":
         repo = Path(repo_dir) if repo_dir else Path(os.environ.get("FRIBBELS_REPO_DIR", str(ROOT_DIR))).expanduser()
         url = (backend_url or os.environ.get("FRIBBELS_BACKEND_URL", DEFAULT_BACKEND_URL)).rstrip("/")
         sdir = Path(saves_dir).expanduser() if saves_dir else detect_saves_dir()
-        try: max_ram = max(1, min(int(os.environ.get("FRIBBELS_MAX_RAM_GB", "4").strip()), 32))
-        except ValueError: max_ram = 4
+        try:
+            max_ram = max(1, min(int(os.environ.get("FRIBBELS_MAX_RAM_GB", "4").strip()), 32))
+        except ValueError:
+            max_ram = 4
         gpu = os.environ.get("FRIBBELS_GPU", "0").strip().lower() in ("1", "true", "yes", "on")
         return cls(repo, url, detect_backend_jar(repo), detect_java_bin(), sdir, max_ram, gpu)
 
     @property
-    def data_dir(self) -> Path: return self.repo_dir / "data"
+    def data_dir(self) -> Path:
+        return self.repo_dir / "data"
+
     @property
-    def default_autosave_path(self) -> Path: return self.saves_dir / "autosave.json"
+    def default_autosave_path(self) -> Path:
+        return self.saves_dir / "autosave.json"

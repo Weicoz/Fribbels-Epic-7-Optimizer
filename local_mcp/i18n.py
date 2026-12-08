@@ -52,10 +52,22 @@ _STAT_SPECS: tuple[tuple[str, str, str], ...] = (
     ("Health", "固定生命", "health hp flathp flathealth 固定生命 小生 小血"),
     ("HealthPercent", "生命%", "healthpercent hp% hppercent 生命% 大生 大血 生命力% 生命 血量"),
     ("Speed", "速度", "speed spd 速度 速"),
-    ("CriticalHitChancePercent", "暴击率%", "criticalhitchancepercent critchance critrate cr cr% 暴击率 暴击率% 暴率 暴击"),
-    ("CriticalHitDamagePercent", "暴击伤害%", "criticalhitdamagepercent critdamage cd cd% cdmg 暴击伤害 暴击伤害% 爆伤 爆伤% 暴伤"),
+    (
+        "CriticalHitChancePercent",
+        "暴击率%",
+        "criticalhitchancepercent critchance critrate cr cr% 暴击率 暴击率% 暴率 暴击",
+    ),
+    (
+        "CriticalHitDamagePercent",
+        "暴击伤害%",
+        "criticalhitdamagepercent critdamage cd cd% cdmg 暴击伤害 暴击伤害% 爆伤 爆伤% 暴伤",
+    ),
     ("EffectivenessPercent", "效果命中%", "effectivenesspercent effectiveness eff eff% 效果命中 效果命中% 命中"),
-    ("EffectResistancePercent", "效果抵抗%", "effectresistancepercent effectresistance res res% efr 效果抵抗 效果抵抗% 抵抗 抗性"),
+    (
+        "EffectResistancePercent",
+        "效果抵抗%",
+        "effectresistancepercent effectresistance res res% efr 效果抵抗 效果抵抗% 抵抗 抗性",
+    ),
 )
 
 _RANK_SPECS: tuple[tuple[str, str, str], ...] = (
@@ -105,9 +117,17 @@ ROLE_ZH, ROLE_ALIASES = _expand_zh_aliases(_ROLE_SPECS)
 
 _NORM_RE = re.compile(r"[\s_\-'’·.]+")
 _SKILL_EXTRAS = (
-    "note", "selfHpScaling", "selfAtkScaling", "selfDefScaling", "selfSpdScaling",
-    "increasedValue", "extraSelfHpScaling", "extraSelfDefScaling", "extraSelfAtkScaling",
-    "cdmgIncrease", "penetration",
+    "note",
+    "selfHpScaling",
+    "selfAtkScaling",
+    "selfDefScaling",
+    "selfSpdScaling",
+    "increasedValue",
+    "extraSelfHpScaling",
+    "extraSelfDefScaling",
+    "extraSelfAtkScaling",
+    "cdmgIncrease",
+    "penetration",
 )
 
 
@@ -129,7 +149,12 @@ def _normalize_hero_skills(hero_info: dict[str, Any]) -> dict[str, list[dict[str
         options = [dict(opt) for opt in (sd.get("options") or [])]
         for ht in sd.get("hitTypes") or []:
             if not any(ht in str(opt.get("name", "")) for opt in options):
-                opt: dict[str, Any] = {"name": f"{sk} {ht}", "rate": sd.get("rate", 0), "pow": sd.get("pow", 0), "targets": sd.get("targets", 0)}
+                opt: dict[str, Any] = {
+                    "name": f"{sk} {ht}",
+                    "rate": sd.get("rate", 0),
+                    "pow": sd.get("pow", 0),
+                    "targets": sd.get("targets", 0),
+                }
                 for extra in _SKILL_EXTRAS:
                     if sd.get(extra) is not None:
                         opt[extra] = sd[extra]
@@ -139,12 +164,19 @@ def _normalize_hero_skills(hero_info: dict[str, Any]) -> dict[str, list[dict[str
 
 
 def _base_to_stat_obj(stats: dict[str, Any]) -> dict[str, Any]:
-    pct = lambda v: 0 if v is None else int(round(float(v) * 100))
+    def pct(v: Any) -> int:
+        return 0 if v is None else int(round(float(v) * 100))
+
     return {
-        "atk": int(stats.get("atk", 0) or 0), "hp": int(stats.get("hp", 0) or 0), "def": int(stats.get("def", 0) or 0),
-        "cr": pct(stats.get("chc", 0)), "cd": pct(stats.get("chd", 0)),
-        "eff": pct(stats.get("eff", 0)), "res": pct(stats.get("efr", 0)),
-        "spd": int(stats.get("spd", 0) or 0), "dac": pct(stats.get("dac", 0)),
+        "atk": int(stats.get("atk", 0) or 0),
+        "hp": int(stats.get("hp", 0) or 0),
+        "def": int(stats.get("def", 0) or 0),
+        "cr": pct(stats.get("chc", 0)),
+        "cd": pct(stats.get("chd", 0)),
+        "eff": pct(stats.get("eff", 0)),
+        "res": pct(stats.get("efr", 0)),
+        "spd": int(stats.get("spd", 0) or 0),
+        "dac": pct(stats.get("dac", 0)),
         "bonusStats": {
             "bonusMaxAtkPercent": stats.get("bonusMaxAtkPercent", 0) or 0,
             "bonusMaxDefPercent": stats.get("bonusMaxDefPercent", 0) or 0,
@@ -226,19 +258,41 @@ class GameCatalog:
     def artifact_zh(self, en_name: str | None) -> str:
         return "" if (not en_name or en_name == "None") else self.zh_translations.get(en_name, en_name)
 
-    def set_zh(self, set_en: str) -> str: return SET_ZH.get(set_en, set_en)
-    def gear_zh(self, gear_en: str) -> str: return GEAR_ZH.get(gear_en, gear_en)
-    def stat_zh(self, stat_en: str) -> str: return STAT_ZH.get(stat_en, stat_en)
-    def rank_zh(self, rank_en: str) -> str: return RANK_ZH.get(rank_en, rank_en)
-    def attribute_zh(self, attr_en: str | None) -> str: return "" if not attr_en else ATTRIBUTE_ZH.get(attr_en.lower(), attr_en)
-    def role_zh(self, role_en: str | None) -> str: return "" if not role_en else ROLE_ZH.get(role_en.lower(), role_en)
+    def set_zh(self, set_en: str) -> str:
+        return SET_ZH.get(set_en, set_en)
 
-    def resolve_set(self, raw: str) -> str: return _resolve_from(self._set_norm, raw, "gear set")
-    def resolve_gear(self, raw: str) -> str: return _resolve_from(self._gear_norm, raw, "gear slot")
-    def resolve_stat(self, raw: str) -> str: return _resolve_from(self._stat_norm, raw, "stat type")
-    def resolve_rank(self, raw: str) -> str: return _resolve_from(RANK_ALIASES, raw, "item rank")
-    def resolve_attribute(self, raw: str) -> str: return _resolve_from(ATTRIBUTE_ALIASES, raw, "hero attribute")
-    def resolve_role(self, raw: str) -> str: return _resolve_from(ROLE_ALIASES, raw, "hero role")
+    def gear_zh(self, gear_en: str) -> str:
+        return GEAR_ZH.get(gear_en, gear_en)
+
+    def stat_zh(self, stat_en: str) -> str:
+        return STAT_ZH.get(stat_en, stat_en)
+
+    def rank_zh(self, rank_en: str) -> str:
+        return RANK_ZH.get(rank_en, rank_en)
+
+    def attribute_zh(self, attr_en: str | None) -> str:
+        return "" if not attr_en else ATTRIBUTE_ZH.get(attr_en.lower(), attr_en)
+
+    def role_zh(self, role_en: str | None) -> str:
+        return "" if not role_en else ROLE_ZH.get(role_en.lower(), role_en)
+
+    def resolve_set(self, raw: str) -> str:
+        return _resolve_from(self._set_norm, raw, "gear set")
+
+    def resolve_gear(self, raw: str) -> str:
+        return _resolve_from(self._gear_norm, raw, "gear slot")
+
+    def resolve_stat(self, raw: str) -> str:
+        return _resolve_from(self._stat_norm, raw, "stat type")
+
+    def resolve_rank(self, raw: str) -> str:
+        return _resolve_from(RANK_ALIASES, raw, "item rank")
+
+    def resolve_attribute(self, raw: str) -> str:
+        return _resolve_from(ATTRIBUTE_ALIASES, raw, "hero attribute")
+
+    def resolve_role(self, raw: str) -> str:
+        return _resolve_from(ROLE_ALIASES, raw, "hero role")
 
     def resolve_hero_name(self, query: str) -> str | None:
         q = query.strip()
@@ -249,7 +303,9 @@ class GameCatalog:
         if hit := self._hero_norm_to_en.get(_norm_key(q)):
             return hit
         q_low = q.lower()
-        matches = [(min(len(en), len(zh)), en) for en, zh in self._hero_en_to_zh.items() if q_low in en.lower() or q in zh]
+        matches = [
+            (min(len(en), len(zh)), en) for en, zh in self._hero_en_to_zh.items() if q_low in en.lower() or q in zh
+        ]
         return min(matches)[1] if matches else None
 
     def hero_matches_query(self, en_name: str, query: str) -> bool:
@@ -288,7 +344,12 @@ class GameCatalog:
         fixed: dict[str, Any] = {}
         for name, info in self.artifact_data.items():
             stats = info.get("stats") or {}
-            fixed[name] = {**info, "attack": stats.get("attack", 0), "health": stats.get("health", 0), "defense": stats.get("defense", 0)}
+            fixed[name] = {
+                **info,
+                "attack": stats.get("attack", 0),
+                "health": stats.get("health", 0),
+                "defense": stats.get("defense", 0),
+            }
         return {"artifactStatsByName": fixed}
 
     def build_new_hero_template(self, en_name: str, *, hero_uuid: str, stars: int = 6) -> dict[str, Any] | None:
@@ -296,9 +357,15 @@ class GameCatalog:
         if not info:
             return None
         return {
-            "id": hero_uuid, "name": en_name, "rarity": int(info.get("rarity", 5) or 5),
-            "attribute": info.get("attribute", ""), "role": info.get("role", ""),
-            "stars": int(stars or 6), "skills": _normalize_hero_skills(info), "equipment": {}, "builds": [],
+            "id": hero_uuid,
+            "name": en_name,
+            "rarity": int(info.get("rarity", 5) or 5),
+            "attribute": info.get("attribute", ""),
+            "role": info.get("role", ""),
+            "stars": int(stars or 6),
+            "skills": _normalize_hero_skills(info),
+            "equipment": {},
+            "builds": [],
         }
 
     def get_artifact_stats(self, artifact_name: str | None, artifact_level: Any) -> dict[str, float]:
