@@ -20,7 +20,7 @@
 | [local_mcp/augmenter.py](../local_mcp/augmenter.py) | 纯 Python 复刻 `ItemAugmenter`、重铸预测、WSS/GS、优先过滤与变换石模拟 |
 | [local_mcp/backend.py](../local_mcp/backend.py) | `backend.jar` HTTP 协议客户端与无头托管生命周期管理 |
 | [local_mcp/gear_rules.json](../local_mcp/gear_rules.json) | 内置回退版装备评估单一规则真源副本（v2.2，对齐 `weicoz-epic-seven` v1.2.1，未设 `E7_GEAR_RULES_PATH` 时自动回退，含 ES 锚点、11 协同簇、紫装 `+12` 黄线 `65.5`、轨道 B `+9 >=12` 速保护、K1–K8、账号阶段、30 天 `herodata_stale_days`、双表上级变换石 `rolls=1..6` 与 `min_reserve` 预留底线） |
-| [local_mcp/evaluator.py](../local_mcp/evaluator.py) | 单一规则真源驱动的高速强化止损、重铸与属性变换石评估引擎（11-bit 位掩码协同簇 + 预编译 O(1) 查表 + 惰性规则缓存；标准 120 列折行 3,495 LOC，`local_mcp/` 全量由 7,683 LOC 去重至 7,062 LOC，全量 1,897 件实盘评估提速 18x–42x，与 `weicoz-epic-seven/scripts/gear_eval.py` v1.2.1 0 差异） |
+| [local_mcp/evaluator.py](../local_mcp/evaluator.py) | 单一规则真源驱动的高速强化止损、重铸与属性变换石评估引擎（11-bit 位掩码协同簇 + 预编译 O(1) 查表 + 惰性规则缓存；同步 `+3/+6/+9/+12` 红装与 `+3/+6/+9` 紫装赌速失手后轨道 A 协同校验；标准 120 列折行 3,565 LOC，`local_mcp/` 全量 7,132 LOC，全量 1,897 件实盘评估提速 18x–42x，与 `weicoz-epic-seven/scripts/gear_eval.py` @ `af86933` 0 差异） |
 | [local_mcp/service.py](../local_mcp/service.py) | 9 项核心业务编排、全局零冲突校验、备份回滚与 `herodata.json` 动态时效（默认 30 天，读自 `gear_rules.json`）/新英雄缺失提醒 |
 | [local_mcp/mcp_server.py](../local_mcp/mcp_server.py) | MCP 协议握手、参数校验与表驱动工具分发 |
 | [local_mcp/cli.py](../local_mcp/cli.py) | CLI 参数解析与 JSON 输出 |
@@ -28,7 +28,7 @@
 | [scripts/deploy_local_app.py](../scripts/deploy_local_app.py) | Java 8 编译最新 24 套装 `backend.jar`、纯 Python 流式更新本地桌面端 `app.asar` 与数据（含自动备份与回滚） |
 | [scripts/verify.py](../scripts/verify.py) | `weicoz-verify` 自建验证运行器（快检/全检含属性测试+11条不变量证明+真实后端 E2E+目标桌面端验收 + 唯一结论行 + 戳记） |
 | [tests_mcp/golden_cases.json](../tests_mcp/golden_cases.json) | 跨仓同步的 47 条脱敏黄金回归夹具（v2.2，支持 `E7_GOLDEN_CASES_PATH` 覆盖，校验与 `weicoz-epic-seven` 100% 零漂移） |
-| [tests_mcp/test_offline.py](../tests_mcp/test_offline.py) | 离线单元测试（24 项：MCP 握手、参数校验、零冲突、备份回滚、单一真源、47 条黄金回归、v2.2 回归、上游检测、ASAR 补丁） |
+| [tests_mcp/test_offline.py](../tests_mcp/test_offline.py) | 离线单元测试（25 项：MCP 握手、参数校验、零冲突、备份回滚、单一真源、47 条黄金回归、v2.2 回归、赌速失手后轨道 A 协同校验、上游检测、ASAR 补丁） |
 | [tests_mcp/test_properties.py](../tests_mcp/test_properties.py) | 纯标准库确定性属性测试套件（15 类属性 / 3,072+ 随机用例 + 最小反例缩减，固化全部历史 Bug 与跨引擎 0 差异） |
 | [tests_mcp/verify_invariants.py](../tests_mcp/verify_invariants.py) | 形式化不变量验证与反例搜索器（INV-01..INV-11 穷举 + 确定性有界搜索，11/11 `PROVED`） |
 | [tests_mcp/test_e2e_backend.py](../tests_mcp/test_e2e_backend.py) | 真实 `backend.jar` + 临时副本端到端实测 |

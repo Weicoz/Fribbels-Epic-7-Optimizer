@@ -2487,10 +2487,9 @@ def _evaluate_piece_parsed(
             )
             if k_hits:
                 archetypes = [d for _, d in k_hits]
-            has_k8, nf3_ok = (
-                (bool(k_hits) and k_hits[-1][0] == "K8"),
-                (unk_nf == 0 and mslot < 8 and b["nf3_lut"][(nf_mask << 3) | mslot]),
-            )
+            has_k8 = bool(k_hits) and k_hits[-1][0] == "K8"
+            nf3_ok = unk_nf == 0 and mslot < 8 and b["nf3_lut"][(nf_mask << 3) | mslot]
+            p0_syn = mslot < 8 and b["p0_lut"][(nf_mask << 3) | mslot]
 
             if spd_v:
                 verdict = f"{spd_v}，优先继续强化"
@@ -2507,6 +2506,22 @@ def _evaluate_piece_parsed(
                     ),
                     [],
                 )
+            elif (
+                rank == "Heroic"
+                and stage in (3, 6, 9)
+                and (flat_cnt >= 1 or not nf3_ok)
+                and not archetypes
+                and not has_k8
+            ):
+                if scarcity == "unknown":
+                    verdict = f"⚠️稀缺套观察(未知新套装:{set_en}(请核对版本更新)+{stage}紫装词条偏散，人工复核)"
+                elif scarcity == "scarce" and es >= k_y:
+                    verdict = f"⚠️稀缺套观察(紫装+{stage}无赌速且词条偏散，人工复核)"
+                elif stage == 9 and spd_f >= 10:
+                    verdict = f"⚠️黄灯观望(紫装+9高基速{int(spd_f)}速，词条偏散，人工复核)"
+                else:
+                    why = "含固定值副词条" if flat_cnt >= 1 else "3条副词条未同向协同"
+                    verdict = f"❌止损(紫装+{stage}未达赌速线且{why}，建议{disposal})"
             elif (
                 flat_cnt == 1
                 and rank == "Epic"
@@ -2560,12 +2575,7 @@ def _evaluate_piece_parsed(
                         f"❌止损(单固定值{lt}红+{stage}估ES={es}未达绿线{green_es}且无跨界保底，建议{disposal})",
                         [],
                     )
-            elif (
-                rank == "Epic"
-                and stage == 0
-                and flat_cnt == 0
-                and not (mslot < 8 and b["p0_lut"][(nf_mask << 3) | mslot])
-            ):
+            elif rank == "Epic" and stage == 0 and flat_cnt == 0 and not p0_syn:
                 archetypes = []
                 verdict = (
                     f"⚠️稀缺套观察(未知新套装:{set_en}(请核对版本更新)词条偏散，人工复核)"
@@ -2576,6 +2586,20 @@ def _evaluate_piece_parsed(
                         else f"❌止损(无固值词条分裂四不像，建议{disposal})"
                     )
                 )
+            elif (
+                rank == "Epic"
+                and stage in (3, 6, 9, 12)
+                and flat_cnt == 0
+                and not p0_syn
+                and not archetypes
+                and not has_k8
+            ):
+                if scarcity == "unknown":
+                    verdict = f"⚠️稀缺套观察(未知新套装:{set_en}(请核对版本更新)+{stage}词条偏散，人工复核)"
+                elif scarcity == "scarce" and es >= k_y:
+                    verdict = f"⚠️稀缺套观察(+{stage}无赌速且词条分裂，人工复核)"
+                else:
+                    verdict = f"❌止损(+{stage}无赌速且无固值词条分裂四不像，建议{disposal})"
             else:
                 mtag = (
                     f"｜💎高变换潜能(换「{mod_adv['source_stat_zh']}」->「{mod_adv['target_stat_zh']}」有效GS≈{mod_adv['post_mod_effective_gs']})"
@@ -3200,7 +3224,8 @@ def evaluate_enhance_and_reforge(
             (unk_nf == 0 and mslot < 8 and b["nf3_lut"][(nf_mask << 3) | mslot]),
         )
 
-        h0_fail = sf_fail = sf_manual = None
+        p0_syn = mslot < 8 and b["p0_lut"][(nf_mask << 3) | mslot]
+        h0_fail = h_mid_fail = h_mid_manual = h_mid_yellow = sf_fail = sf_manual = None
         if rank == "Heroic" and stage == 0 and not spd_ok:
             hc0 = round(b["heroic_green"][0] + plus0_delta, 1)
             h0_fail = (
@@ -3212,6 +3237,22 @@ def evaluate_enhance_and_reforge(
                     else (f"Lv{eff_lv}紫装+0非赌速估算ES={es}低于{hc0}，止损" if es < hc0 else None)
                 )
             )
+        elif (
+            rank == "Heroic"
+            and stage in (3, 6, 9)
+            and not spd_ok
+            and (flat_cnt >= 1 or not nf3_ok)
+            and not k_hits
+        ):
+            if is_unk:
+                h_mid_manual = f"未知新套装({set_en})+{stage}紫装词条偏散，降级人工复核；建议同步上游数据"
+            elif is_scarce and es >= k_yellow:
+                h_mid_manual = f"稀缺套({_set_zh(set_en)})紫装+{stage}无赌速且词条偏散，降级人工复核"
+            elif stage == 9 and spd_i >= 10:
+                h_mid_yellow = f"紫装+9高基速{spd_i}速，词条偏散，人工复核"
+            else:
+                why = "含固定值副词条" if flat_cnt >= 1 else "3条副词条未同向协同"
+                h_mid_fail = f"紫装+{stage}未达赌速线且{why}，直接止损"
         if rank == "Epic" and eff_lv >= 85 and flat_cnt == 1 and k8_hit is None:
             lt = "85" if eff_lv == 85 else f"Lv{eff_lv}"
             if stage == 0:
@@ -3234,12 +3275,14 @@ def evaluate_enhance_and_reforge(
                     else:
                         sf_fail = f"单固定值{lt}红+{stage}估ES={es}未达绿线{green_es}且无跨界保底，常规轨止损"
 
-        epic0_uncoh = (
+        epic0_uncoh = rank == "Epic" and stage == 0 and flat_cnt == 0 and not spd_ok and not p0_syn
+        epic_mid_uncoh = (
             rank == "Epic"
-            and stage == 0
+            and stage in (3, 6, 9, 12)
             and flat_cnt == 0
             and not spd_ok
-            and not (mslot < 8 and b["p0_lut"][(nf_mask << 3) | mslot])
+            and not p0_syn
+            and not k_hits
         )
         nscore = (proj_ref_es * (0.55 + 0.45 * synergy) + (3.0 if rank == "Epic" else 0.0)) * main_mult
         sl_type = k_code = None
@@ -3284,6 +3327,16 @@ def evaluate_enhance_and_reforge(
             )
         elif h0_fail:
             action, sl_type, reason = "止损分解", "紫装+0未达标", h0_fail
+        elif h_mid_manual:
+            manual_rev, action, reason = (
+                True,
+                ("人工复核(未知新套装保护)" if is_unk else "人工复核(稀缺套保护)"),
+                h_mid_manual + mnote,
+            )
+        elif h_mid_yellow:
+            action, reason = "观望/按需强化(黄灯)", h_mid_yellow + mnote
+        elif h_mid_fail:
+            action, sl_type, reason = "止损分解", f"紫装+{stage}未达标", h_mid_fail
         elif sf_manual:
             manual_rev, action, reason = (
                 True,
@@ -3308,6 +3361,23 @@ def evaluate_enhance_and_reforge(
                     "止损分解",
                     "四不像无协同",
                     f"+0红装无固定值但任意3条副词条不协同(四不像，估ES={es}，非赌速/非纯辅四件套)，直接止损",
+                )
+        elif epic_mid_uncoh:
+            if is_unk or (is_scarce and es >= k_yellow):
+                manual_rev, action, reason = (
+                    True,
+                    ("人工复核(未知新套装保护)" if is_unk else "人工复核(稀缺套保护)"),
+                    (
+                        f"+{stage}红装无赌速且无固值词条分裂(估ES={es})，"
+                        f"因属稀缺套({_set_zh(set_en)})降级人工复核"
+                        f"{'；未知新套装，建议同步上游数据' if is_unk else ''}"
+                    ),
+                )
+            else:
+                action, sl_type, reason = (
+                    "止损分解",
+                    "四不像无协同",
+                    f"+{stage}红装无赌速且无固值词条分裂四不像(估ES={es})，直接止损",
                 )
         elif es >= green_es:
             gn = (

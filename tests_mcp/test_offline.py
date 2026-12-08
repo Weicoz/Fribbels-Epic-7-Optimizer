@@ -890,15 +890,19 @@ class TestOfflineMcpAndLogic(unittest.TestCase):
         ]
         report = evaluate_enhance_and_reforge(items, self.catalog, top_n=50)
         normal_by_id = {x["id"]: x for x in report["enhance_normal_top"]}
-        stop_ids = {x["id"] for x in report["enhance_stoploss_top"]}
+        stop_by_id = {x["id"]: x for x in report["enhance_stoploss_top"]}
+        stop_ids = set(stop_by_id)
         reforge_ids = {x["id"] for x in report["reforge_top"]}
 
         self.assertIn("k3-low-es-trash", stop_ids)
         self.assertNotIn("k3-low-es-trash", normal_by_id)
 
-        # k3-bad-set-main is in yellow zone (57) but must NOT trigger K3
-        self.assertIn("k3-bad-set-main", normal_by_id)
-        self.assertIsNone(normal_by_id["k3-bad-set-main"]["k_rule"])
+        # k3-bad-set-main (RageSet Atk% ring, +9 split substats) must NOT trigger K3;
+        # under post-Track-B-miss synergy check (normal tier when uncalibrated), it stop-losses as 四不像无协同
+        self.assertIn("k3-bad-set-main", stop_by_id)
+        self.assertIsNone(stop_by_id["k3-bad-set-main"]["k_rule"])
+        self.assertEqual(stop_by_id["k3-bad-set-main"]["stoploss_type"], "四不像无协同")
+        self.assertNotIn("k3-bad-set-main", normal_by_id)
 
         self.assertIn("k3-valid", normal_by_id)
         self.assertEqual(normal_by_id["k3-valid"]["k_rule"], "K3")
@@ -2268,6 +2272,234 @@ class TestOfflineMcpAndLogic(unittest.TestCase):
         self.assertEqual(rep_un["summary"]["total_locked_items_count"], 1)
         self.assertEqual(rep_un["summary"]["esh1_lv78_corrected_count"], 0)
         self.assertEqual(rep_un["summary"]["total_esh1_lv78_corrected_count"], 1)
+
+    def test_post_track_b_miss_synergy_checks_epic_and_heroic(self) -> None:
+        # 1) 红装 +3/+6/+9/+12 赌速失手且无固值四不像（无跨界/K8）-> 普通套止损，稀缺/未知套观察
+        for enh, subs in (
+            (
+                3,
+                [
+                    {"type": "EffectivenessPercent", "value": 8},
+                    {"type": "EffectResistancePercent", "value": 8},
+                    {"type": "AttackPercent", "value": 14},
+                    {"type": "CriticalHitChancePercent", "value": 5},
+                ],
+            ),
+            (
+                6,
+                [
+                    {"type": "EffectivenessPercent", "value": 8},
+                    {"type": "EffectResistancePercent", "value": 8},
+                    {"type": "AttackPercent", "value": 14},
+                    {"type": "CriticalHitChancePercent", "value": 10},
+                ],
+            ),
+            (
+                9,
+                [
+                    {"type": "EffectivenessPercent", "value": 8},
+                    {"type": "EffectResistancePercent", "value": 8},
+                    {"type": "AttackPercent", "value": 20},
+                    {"type": "CriticalHitChancePercent", "value": 12},
+                ],
+            ),
+            (
+                12,
+                [
+                    {"type": "EffectivenessPercent", "value": 8},
+                    {"type": "EffectResistancePercent", "value": 8},
+                    {"type": "AttackPercent", "value": 20},
+                    {"type": "CriticalHitChancePercent", "value": 15},
+                ],
+            ),
+        ):
+            it_split = _make_item(
+                f"af-epic-split-{enh}",
+                gear="Boots",
+                set_name="SpeedSet",
+                rank="Epic",
+                level=85,
+                enhance=enh,
+                main_type="Speed",
+                main_val=20,
+                substats=subs,
+            )
+            res_norm = evaluate_piece(it_split, set_counts={"SpeedSet": 200})
+            self.assertTrue(res_norm["verdict"].startswith("❌"), res_norm["verdict"])
+            self.assertIn("四不像", res_norm["verdict"])
+
+            it_scar = dict(it_split, id=f"af-epic-scar-{enh}", set="TorrentSet")
+            res_scar = evaluate_piece(it_scar, set_counts={"TorrentSet": 15})
+            self.assertTrue(res_scar["verdict"].startswith("⚠️"), res_scar["verdict"])
+            self.assertIn("稀缺套观察", res_scar["verdict"])
+
+            it_unk = dict(it_split, id=f"af-epic-unk-{enh}", set="FutureUnknownSet")
+            res_unk = evaluate_piece(it_unk, set_counts={"FutureUnknownSet": 1})
+            self.assertTrue(res_unk["verdict"].startswith("⚠️"), res_unk["verdict"])
+            self.assertIn("未知新套装", res_unk["verdict"])
+
+        # 2) 红装 +3/+6 具备 3 条同向协同（防%+爆伤%+速）+ 1 条未跳抗性 -> p0_syn=True，绝不误杀
+        it_coh3_plus1 = _make_item(
+            "af-epic-coh3-plus1",
+            gear="Helmet",
+            set_name="PenetrationSet",
+            rank="Epic",
+            level=85,
+            enhance=6,
+            main_type="Health",
+            main_val=1200,
+            substats=[
+                {"type": "DefensePercent", "value": 15},
+                {"type": "CriticalHitDamagePercent", "value": 14},
+                {"type": "Speed", "value": 4},
+                {"type": "EffectResistancePercent", "value": 6},
+            ],
+        )
+        res_coh = evaluate_piece(it_coh3_plus1, set_counts={"PenetrationSet": 200})
+        self.assertTrue(res_coh["verdict"].startswith("✅"), res_coh["verdict"])
+
+        # 3) 红装 +9 词条偏散但命中 K8 单条极值（如 28% 攻击）-> 绝不误杀
+        it_epic_k8 = _make_item(
+            "af-epic-k8",
+            gear="Boots",
+            set_name="SpeedSet",
+            rank="Epic",
+            level=85,
+            enhance=9,
+            main_type="Speed",
+            main_val=30,
+            substats=[
+                {"type": "AttackPercent", "value": 28},
+                {"type": "EffectivenessPercent", "value": 6},
+                {"type": "EffectResistancePercent", "value": 6},
+                {"type": "CriticalHitChancePercent", "value": 4},
+            ],
+        )
+        res_k8 = evaluate_piece(it_epic_k8, set_counts={"SpeedSet": 200})
+        self.assertFalse(res_k8["verdict"].startswith("❌"), res_k8["verdict"])
+        self.assertTrue(any("K8" in a for a in res_k8["archetypes"]), res_k8["archetypes"])
+
+        # 4) 紫装 +3/+6 赌速失手（含固值或 3 条未同向协同）-> 普通套止损，稀缺/未知套观察
+        it_h_uncoh = _make_item(
+            "af-heroic-uncoh-6",
+            gear="Armor",
+            set_name="SpeedSet",
+            rank="Heroic",
+            level=85,
+            enhance=6,
+            main_type="Defense",
+            main_val=150,
+            substats=[
+                {"type": "HealthPercent", "value": 14},
+                {"type": "CriticalHitChancePercent", "value": 9},
+                {"type": "EffectResistancePercent", "value": 8},
+            ],
+        )
+        res_h_norm = evaluate_piece(it_h_uncoh, set_counts={"SpeedSet": 200})
+        self.assertTrue(res_h_norm["verdict"].startswith("❌"), res_h_norm["verdict"])
+        self.assertIn("紫装+6", res_h_norm["verdict"])
+
+        it_h_flat = _make_item(
+            "af-heroic-flat-3",
+            gear="Weapon",
+            set_name="SpeedSet",
+            rank="Heroic",
+            level=85,
+            enhance=3,
+            main_type="Attack",
+            main_val=200,
+            substats=[
+                {"type": "AttackPercent", "value": 15},
+                {"type": "CriticalHitDamagePercent", "value": 7},
+                {"type": "Health", "value": 200},
+            ],
+        )
+        res_h_flat = evaluate_piece(it_h_flat, set_counts={"SpeedSet": 200})
+        self.assertTrue(res_h_flat["verdict"].startswith("❌"), res_h_flat["verdict"])
+        self.assertIn("含固定值副词条", res_h_flat["verdict"])
+
+        it_h_scar = dict(it_h_uncoh, id="af-heroic-scar-6", set="TorrentSet")
+        res_h_scar = evaluate_piece(it_h_scar, set_counts={"TorrentSet": 15})
+        self.assertTrue(res_h_scar["verdict"].startswith("⚠️"), res_h_scar["verdict"])
+        self.assertIn("稀缺套观察", res_h_scar["verdict"])
+
+        it_h_unk = dict(it_h_uncoh, id="af-heroic-unk-6", set="FutureUnknownSet")
+        res_h_unk = evaluate_piece(it_h_unk, set_counts={"FutureUnknownSet": 1})
+        self.assertTrue(res_h_unk["verdict"].startswith("⚠️"), res_h_unk["verdict"])
+        self.assertIn("未知新套装", res_h_unk["verdict"])
+
+        # 5) 紫装 +9 10 速高基速半成品（词条偏散、未达 12 速轨道 B）-> 保护为 ⚠️黄灯观望，绝不误杀
+        it_h_p9_10spd = _make_item(
+            "af-heroic-p9-10spd",
+            gear="Weapon",
+            set_name="SpeedSet",
+            rank="Heroic",
+            level=85,
+            enhance=9,
+            main_type="Attack",
+            main_val=300,
+            substats=[
+                {"type": "Speed", "value": 10},
+                {"type": "EffectivenessPercent", "value": 8},
+                {"type": "EffectResistancePercent", "value": 8},
+            ],
+        )
+        res_h_p9 = evaluate_piece(it_h_p9_10spd, set_counts={"SpeedSet": 200})
+        self.assertTrue(res_h_p9["verdict"].startswith("⚠️"), res_h_p9["verdict"])
+        self.assertIn("高基速10速", res_h_p9["verdict"])
+
+        # 6) 批量评估入口 evaluate_enhance_and_reforge 同步一致校验
+        prof = build_account_profile([], catalog=self.catalog, stage_override="mid_late")
+        prof["calibrated"] = True
+        prof["_set_counts"] = {"SpeedSet": 200, "PenetrationSet": 200, "TorrentSet": 15}
+        prof["_slot_set_counts"] = {
+            ("SpeedSet", "Boots"): 30,
+            ("SpeedSet", "Armor"): 30,
+            ("SpeedSet", "Weapon"): 30,
+            ("PenetrationSet", "Helmet"): 30,
+            ("TorrentSet", "Boots"): 2,
+            ("TorrentSet", "Armor"): 2,
+        }
+        batch_items = [
+            _make_item(
+                "af-batch-epic-split-6",
+                gear="Boots",
+                set_name="SpeedSet",
+                rank="Epic",
+                level=85,
+                enhance=6,
+                main_type="Speed",
+                main_val=20,
+                substats=[
+                    {"type": "EffectivenessPercent", "value": 8},
+                    {"type": "EffectResistancePercent", "value": 8},
+                    {"type": "AttackPercent", "value": 14},
+                    {"type": "CriticalHitChancePercent", "value": 10},
+                ],
+            ),
+            it_coh3_plus1,
+            it_h_uncoh,
+            it_h_scar,
+            it_h_p9_10spd,
+        ]
+        rep = evaluate_enhance_and_reforge(
+            batch_items,
+            self.catalog,
+            min_level=0,
+            min_enhance=0,
+            max_enhance=14,
+            top_n=20,
+            account_profile=prof,
+        )
+        stop_ids = {x["id"] for x in rep["enhance_stoploss_top"]}
+        mr_ids = {x["id"] for x in rep["enhance_manual_review_top"]}
+        norm_ids = {x["id"] for x in rep["enhance_normal_top"]}
+        self.assertIn("af-batch-epic-split-6", stop_ids)
+        self.assertIn("af-heroic-uncoh-6", stop_ids)
+        self.assertIn("af-heroic-scar-6", mr_ids)
+        self.assertIn("af-epic-coh3-plus1", norm_ids)
+        self.assertIn("af-heroic-p9-10spd", norm_ids)
+        self.assertNotIn("af-heroic-p9-10spd", stop_ids)
 
 
 if __name__ == "__main__":
