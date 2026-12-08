@@ -740,9 +740,30 @@ def is_locked(item: dict[str, Any]) -> bool:
     return True if v2 is True else (bool(_as_bool(v2)) if (v2 and v2 is not False) else False)
 
 
+_HUNT_CODE_PREFIXES: tuple[str, ...] = (
+    "ecw6",
+    "edw6",
+    "ecg6",
+    "edg6",
+    "ecb6",
+    "edb6",
+    "ecq6",
+    "edq6",
+    "ecd6",
+    "edd6",
+)
+
+
 def _detect_material(item: dict[str, Any], gear: str, reforgeable: bool) -> str:
     if (name := str(item.get("name") or "")) and _is_conversion_name(gear, name):
         return "Conversion"
+    if code := str(item.get("code") or "").strip().lower():
+        if code.startswith("eal85"):
+            return "Conversion"
+        if code.startswith("ecp6") or code.endswith("_chaos"):
+            return "Otherworld"
+        if code.startswith(_HUNT_CODE_PREFIXES):
+            return "Hunt"
     return (
         (item["material"] if item["material"] is not None else "Hunt")
         if "material" in item

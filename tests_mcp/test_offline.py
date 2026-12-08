@@ -16,12 +16,19 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from local_mcp.augmenter import augment_item, is_live_export_payload, resolve_effective_level
+from local_mcp.augmenter import (
+    augment_item,
+    is_live_export_payload,
+    is_reforgeable,
+    is_reforgeable_now,
+    resolve_effective_level,
+)
 from local_mcp.cli import main as cli_main
 from local_mcp.config import ROOT_DIR, RuntimeConfig
 from local_mcp.evaluator import (
     GAME_BASELINE,
     RULE_VERSION,
+    _detect_material,
     build_account_profile,
     estimate_ingame_es,
     evaluate_enhance_and_reforge,
@@ -2500,6 +2507,133 @@ class TestOfflineMcpAndLogic(unittest.TestCase):
         self.assertIn("af-epic-coh3-plus1", norm_ids)
         self.assertIn("af-heroic-p9-10spd", norm_ids)
         self.assertNotIn("af-heroic-p9-10spd", stop_ids)
+
+    def test_eus_code_non_reforgeable_and_code_material_detection(self) -> None:
+        # 1) 深渊 85 吸血套等 eus* 特殊唯一装：无 name 或 name="Unknown" 时必须判定不可重铸
+        for code_val, gear, main_type, main_val in (
+            ("eus6w", "Weapon", "Attack", 500),
+            ("eus6h", "Helmet", "Health", 2700),
+            (" EUS6W ", "Weapon", "Attack", 500),
+        ):
+            raw_no_name = {
+                "id": f"abyss-{code_val.strip().lower()}",
+                "code": code_val,
+                "gear": gear,
+                "set": "LifestealSet",
+                "rank": "Epic",
+                "level": 85,
+                "enhance": 15,
+                "main": {"type": main_type, "value": main_val},
+                "substats": [
+                    {"type": "AttackPercent", "value": 24, "rolls": 4},
+                    {"type": "Speed", "value": 12, "rolls": 3},
+                    {"type": "CriticalHitChancePercent", "value": 10, "rolls": 2},
+                    {"type": "CriticalHitDamagePercent", "value": 7, "rolls": 1},
+                ],
+            }
+            self.assertFalse(is_reforgeable(raw_no_name))
+            self.assertFalse(is_reforgeable_now(raw_no_name))
+
+            raw_unknown = dict(raw_no_name, name="Unknown")
+            self.assertFalse(is_reforgeable(raw_unknown))
+            self.assertFalse(is_reforgeable_now(raw_unknown))
+
+            aug = augment_item(copy.deepcopy(raw_no_name))
+            self.assertEqual(aug["reforgeable"], 0)
+            self.assertEqual(aug["upgradeable"], 0)
+            self.assertEqual(aug["main"]["reforgedValue"], main_val)
+            self.assertEqual(aug["reforgedWss"], aug["wss"])
+            self.assertEqual(aug["reforgedStats"], aug["augmentedStats"])
+            for sub in aug["substats"]:
+                self.assertEqual(sub["reforgedValue"], sub["value"])
+
+        # 2) 普通 Lv85+15 讨伐/炼制/异界装（无 name）仍可正常重铸，且 _detect_material 按 code 准确归类
+        self.assertEqual(_detect_material({"code": "eal85w"}, "Weapon", False), "Conversion")
+        self.assertEqual(_detect_material({"code": "EAL85A_U", "name": "Unknown"}, "Armor", True), "Conversion")
+        self.assertEqual(_detect_material({"code": "ecp6h"}, "Helmet", False), "Otherworld")
+        self.assertEqual(_detect_material({"code": "ecp6r_chaos"}, "Ring", False), "Otherworld")
+        self.assertEqual(_detect_material({"code": "custom_chaos"}, "Boots", False), "Otherworld")
+        for prefix in ("ecw6", "edw6", "ecg6", "edg6", "ecb6", "edb6", "ecq6", "edq6", "ecd6", "edd6"):
+            self.assertEqual(
+                _detect_material({"code": f"{prefix}w"}, "Weapon", False),
+                "Hunt",
+                f"prefix {prefix} must resolve to Hunt",
+            )
+        self.assertEqual(_detect_material({"code": "eus6w"}, "Weapon", False), "Unknown")
+
+        # 3) 端到端通过 augment_item + evaluate_enhance_and_reforge：eus6* 不进重铸榜，eal85/ecp6/ecw6 材质正确
+        normal_subs = [
+            {"type": "AttackPercent", "value": 24, "rolls": 4},
+            {"type": "Speed", "value": 12, "rolls": 3},
+            {"type": "CriticalHitChancePercent", "value": 10, "rolls": 2},
+            {"type": "CriticalHitDamagePercent", "value": 7, "rolls": 1},
+        ]
+        eus_w = augment_item(
+            {
+                "id": "eus6w-no-reforge",
+                "code": "eus6w",
+                "gear": "Weapon",
+                "set": "LifestealSet",
+                "rank": "Epic",
+                "level": 85,
+                "enhance": 15,
+                "main": {"type": "Attack", "value": 500},
+                "substats": copy.deepcopy(normal_subs),
+            }
+        )
+        conv_w = augment_item(
+            {
+                "id": "eal85w-conv",
+                "code": "eal85w",
+                "gear": "Weapon",
+                "set": "SpeedSet",
+                "rank": "Epic",
+                "level": 85,
+                "enhance": 15,
+                "main": {"type": "Attack", "value": 500},
+                "substats": copy.deepcopy(normal_subs),
+            }
+        )
+        hunt_w = augment_item(
+            {
+                "id": "ecw6w-hunt",
+                "code": "ecw6w",
+                "gear": "Weapon",
+                "set": "SpeedSet",
+                "rank": "Epic",
+                "level": 85,
+                "enhance": 15,
+                "main": {"type": "Attack", "value": 500},
+                "substats": copy.deepcopy(normal_subs),
+            }
+        )
+        chaos_h = augment_item(
+            {
+                "id": "ecp6h-chaos",
+                "code": "ecp6h_chaos",
+                "gear": "Helmet",
+                "set": "PenetrationSet",
+                "rank": "Epic",
+                "level": 85,
+                "enhance": 15,
+                "main": {"type": "Health", "value": 2700},
+                "substats": copy.deepcopy(normal_subs),
+            }
+        )
+        self.assertTrue(is_reforgeable_now(conv_w))
+        self.assertTrue(is_reforgeable_now(hunt_w))
+        self.assertEqual(conv_w["reforgeable"], 1)
+        self.assertEqual(hunt_w["reforgeable"], 1)
+
+        rep = evaluate_enhance_and_reforge([eus_w, conv_w, hunt_w, chaos_h], self.catalog, top_n=20)
+        ref_by_id = {x["id"]: x for x in rep["reforge_top"]}
+        self.assertNotIn("eus6w-no-reforge", ref_by_id)
+        self.assertIn("eal85w-conv", ref_by_id)
+        self.assertEqual(ref_by_id["eal85w-conv"]["material"], "Conversion")
+        self.assertIn("ecw6w-hunt", ref_by_id)
+        self.assertEqual(ref_by_id["ecw6w-hunt"]["material"], "Hunt")
+        self.assertIn("ecp6h-chaos", ref_by_id)
+        self.assertEqual(ref_by_id["ecp6h-chaos"]["material"], "Otherworld")
 
 
 if __name__ == "__main__":

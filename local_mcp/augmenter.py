@@ -201,18 +201,27 @@ def _is_conversion_name(gear: str, name: str) -> bool:
     )
 
 
+def _is_non_reforgeable_code(code: Any) -> bool:
+    return bool(code) and str(code).strip().lower().startswith("eus")
+
+
 def is_gaveleets(item: dict[str, Any]) -> bool:
     return bool(name := item.get("name")) and int(item.get("level") or 0) == 85 and _is_gaveleets_name(str(name))
 
 
 def is_reforgeable(item: dict[str, Any]) -> bool:
-    return int(item.get("level") or 0) == 85 and (not (name := item.get("name")) or not _is_gaveleets_name(str(name)))
+    return (
+        int(item.get("level") or 0) == 85
+        and not _is_non_reforgeable_code(item.get("code"))
+        and (not (name := item.get("name")) or not _is_gaveleets_name(str(name)))
+    )
 
 
 def is_reforgeable_now(item: dict[str, Any]) -> bool:
     return (
         int(item.get("level") or 0) == 85
         and int(item.get("enhance") or 0) == 15
+        and not _is_non_reforgeable_code(item.get("code"))
         and (not (name := item.get("name")) or not _is_gaveleets_name(str(name)))
     )
 
@@ -361,8 +370,10 @@ def augment_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
             gear = _str(gear)
         if type(name) is not _str:
             name = _str(name)
+        code_raw = ig("code")
+        non_ref_code = bool(code_raw) and _str(code_raw).strip().lower().startswith("eus")
         known_non_special = not name or name == "Unknown"
-        reforgeable = level == 85 and (known_non_special or not is_gav(name))
+        reforgeable = level == 85 and not non_ref_code and (known_non_special or not is_gav(name))
         try:
             mval = _round(main["value"])
         except (KeyError, TypeError):
