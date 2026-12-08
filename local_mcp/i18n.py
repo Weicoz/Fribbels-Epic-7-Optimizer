@@ -1,9 +1,4 @@
-"""Chinese/English localization and Fribbels game data catalog loader.
-
-Loads `data/locales/zh/translation.json`, `data/cache/herodata.json`, and
-`data/cache/artifactdata.json` so all heroes, sets, gear slots, and stat types
-can be queried in either Chinese or English and formatted in Simplified Chinese.
-"""
+"""Chinese/English localization and Fribbels game data catalog loader."""
 
 from __future__ import annotations
 
@@ -13,494 +8,143 @@ from pathlib import Path
 from typing import Any
 
 # Canonical Fribbels set ordering (matches com.fribbels.enums.Set index 0..23)
-SETS_BY_INDEX: tuple[str, ...] = (
-    "HealthSet",
-    "DefenseSet",
-    "AttackSet",
-    "SpeedSet",
-    "CriticalSet",
-    "HitSet",
-    "DestructionSet",
-    "LifestealSet",
-    "CounterSet",
-    "ResistSet",
-    "UnitySet",
-    "RageSet",
-    "ImmunitySet",
-    "PenetrationSet",
-    "RevengeSet",
-    "InjurySet",
-    "ProtectionSet",
-    "TorrentSet",
-    "ReversalSet",
-    "RiposteSet",
-    "WarfareSet",
-    "PursuitSet",
-    "WeakeningSet",
-    "FervorSet",
+_SET_SPECS: tuple[tuple[str, int, str, str], ...] = (
+    ("HealthSet", 2, "生命套", "生命 血套 health hp"),
+    ("DefenseSet", 2, "防御套", "防御 防套 defense def"),
+    ("AttackSet", 4, "攻击套", "攻击 攻套 attack atk"),
+    ("SpeedSet", 4, "速度套", "速度 速套 speed spd"),
+    ("CriticalSet", 2, "暴击套", "暴击 暴套 critical crit cr"),
+    ("HitSet", 2, "命中套", "命中 效果命中 hit eff"),
+    ("DestructionSet", 4, "毁灭套", "毁灭 爆伤 爆伤套 暴伤套 destruction destr"),
+    ("LifestealSet", 4, "吸血套", "吸血 lifesteal ls"),
+    ("CounterSet", 4, "反击套", "反击 counter"),
+    ("ResistSet", 2, "抵抗套", "抵抗 抗性 抗性套 resist res"),
+    ("UnitySet", 2, "夹攻套", "夹攻 夹击 夹击套 unity"),
+    ("RageSet", 4, "愤怒套", "愤怒 rage"),
+    ("ImmunitySet", 2, "免疫套", "免疫 immunity immu"),
+    ("PenetrationSet", 2, "穿透套", "穿透 penetration pen"),
+    ("RevengeSet", 4, "复仇套", "复仇 revenge"),
+    ("InjurySet", 4, "伤口套", "伤口 伤痕 伤痕套 injury"),
+    ("ProtectionSet", 4, "守护套", "守护 护盾 护盾套 protection prot"),
+    ("TorrentSet", 2, "激流套", "激流 torrent"),
+    ("ReversalSet", 4, "逆转套", "逆转 逆袭 逆袭套 reversal"),
+    ("RiposteSet", 4, "反制套", "反制 反制套 还击 还击套 回击 回击套 riposte"),
+    ("WarfareSet", 4, "开战套", "开战 先攻 先攻套 warfare opener"),
+    ("PursuitSet", 2, "追击套", "追击 pursuit chase"),
+    ("WeakeningSet", 4, "弱化套", "弱化 弱化套 削弱 削弱套 weakening"),
+    ("FervorSet", 2, "全力套", "全力 全力套 狂热 狂热套 fervor"),
 )
 
-SET_PIECES: dict[str, int] = {
-    "HealthSet": 2,
-    "DefenseSet": 2,
-    "AttackSet": 4,
-    "SpeedSet": 4,
-    "CriticalSet": 2,
-    "HitSet": 2,
-    "DestructionSet": 4,
-    "LifestealSet": 4,
-    "CounterSet": 4,
-    "ResistSet": 2,
-    "UnitySet": 2,
-    "RageSet": 4,
-    "ImmunitySet": 2,
-    "PenetrationSet": 2,
-    "RevengeSet": 4,
-    "InjurySet": 4,
-    "ProtectionSet": 4,
-    "TorrentSet": 2,
-    "ReversalSet": 4,
-    "RiposteSet": 4,
-    "WarfareSet": 4,
-    "PursuitSet": 2,
-    "WeakeningSet": 4,
-    "FervorSet": 2,
-}
+_GEAR_SPECS: tuple[tuple[str, str, str], ...] = (
+    ("Weapon", "武器", "武器 刀 剑 weapon w"),
+    ("Helmet", "头盔", "头盔 头 帽子 helmet helm h"),
+    ("Armor", "盔甲", "盔甲 衣服 甲 护甲 armor chest a"),
+    ("Necklace", "项链", "项链 链 颈链 necklace neck n"),
+    ("Ring", "戒指", "戒指 戒 ring r"),
+    ("Boots", "鞋子", "鞋子 鞋 靴子 boots boot b"),
+)
 
-SET_ZH: dict[str, str] = {
-    "HealthSet": "生命套",
-    "DefenseSet": "防御套",
-    "AttackSet": "攻击套",
-    "SpeedSet": "速度套",
-    "CriticalSet": "暴击套",
-    "HitSet": "命中套",
-    "DestructionSet": "毁灭套",
-    "LifestealSet": "吸血套",
-    "CounterSet": "反击套",
-    "ResistSet": "抵抗套",
-    "UnitySet": "夹攻套",
-    "RageSet": "愤怒套",
-    "ImmunitySet": "免疫套",
-    "PenetrationSet": "穿透套",
-    "RevengeSet": "复仇套",
-    "InjurySet": "伤口套",
-    "ProtectionSet": "守护套",
-    "TorrentSet": "激流套",
-    "ReversalSet": "逆转套",
-    "RiposteSet": "反制套",
-    "WarfareSet": "开战套",
-    "PursuitSet": "追击套",
-    "WeakeningSet": "弱化套",
-    "FervorSet": "全力套",
-}
+_STAT_SPECS: tuple[tuple[str, str, str], ...] = (
+    ("Attack", "固定攻击", "attack atk flatatk flatattack 固定攻击 小攻 白字攻击"),
+    ("AttackPercent", "攻击%", "attackpercent atk% atkpercent 攻击% 大攻 攻击力% 攻击"),
+    ("Defense", "固定防御", "defense def flatdef flatdefense 固定防御 小防"),
+    ("DefensePercent", "防御%", "defensepercent def% defpercent 防御% 大防 防御力% 防御"),
+    ("Health", "固定生命", "health hp flathp flathealth 固定生命 小生 小血"),
+    ("HealthPercent", "生命%", "healthpercent hp% hppercent 生命% 大生 大血 生命力% 生命 血量"),
+    ("Speed", "速度", "speed spd 速度 速"),
+    ("CriticalHitChancePercent", "暴击率%", "criticalhitchancepercent critchance critrate cr cr% 暴击率 暴击率% 暴率 暴击"),
+    ("CriticalHitDamagePercent", "暴击伤害%", "criticalhitdamagepercent critdamage cd cd% cdmg 暴击伤害 暴击伤害% 爆伤 爆伤% 暴伤"),
+    ("EffectivenessPercent", "效果命中%", "effectivenesspercent effectiveness eff eff% 效果命中 效果命中% 命中"),
+    ("EffectResistancePercent", "效果抵抗%", "effectresistancepercent effectresistance res res% efr 效果抵抗 效果抵抗% 抵抗 抗性"),
+)
 
-SET_ALIASES: dict[str, str] = {
-    # Common CN shorthand & variants
-    "生命": "HealthSet",
-    "血套": "HealthSet",
-    "health": "HealthSet",
-    "hp": "HealthSet",
-    "防御": "DefenseSet",
-    "防套": "DefenseSet",
-    "defense": "DefenseSet",
-    "def": "DefenseSet",
-    "攻击": "AttackSet",
-    "攻套": "AttackSet",
-    "attack": "AttackSet",
-    "atk": "AttackSet",
-    "速度": "SpeedSet",
-    "速套": "SpeedSet",
-    "speed": "SpeedSet",
-    "spd": "SpeedSet",
-    "暴击": "CriticalSet",
-    "暴套": "CriticalSet",
-    "critical": "CriticalSet",
-    "crit": "CriticalSet",
-    "cr": "CriticalSet",
-    "命中": "HitSet",
-    "效果命中": "HitSet",
-    "hit": "HitSet",
-    "eff": "HitSet",
-    "毁灭": "DestructionSet",
-    "爆伤": "DestructionSet",
-    "爆伤套": "DestructionSet",
-    "暴伤套": "DestructionSet",
-    "destruction": "DestructionSet",
-    "destr": "DestructionSet",
-    "吸血": "LifestealSet",
-    "lifesteal": "LifestealSet",
-    "ls": "LifestealSet",
-    "反击": "CounterSet",
-    "counter": "CounterSet",
-    "抵抗": "ResistSet",
-    "抗性": "ResistSet",
-    "抗性套": "ResistSet",
-    "resist": "ResistSet",
-    "res": "ResistSet",
-    "夹攻": "UnitySet",
-    "夹击": "UnitySet",
-    "夹击套": "UnitySet",
-    "unity": "UnitySet",
-    "愤怒": "RageSet",
-    "rage": "RageSet",
-    "免疫": "ImmunitySet",
-    "immunity": "ImmunitySet",
-    "immu": "ImmunitySet",
-    "穿透": "PenetrationSet",
-    "penetration": "PenetrationSet",
-    "pen": "PenetrationSet",
-    "复仇": "RevengeSet",
-    "revenge": "RevengeSet",
-    "伤口": "InjurySet",
-    "伤痕": "InjurySet",
-    "伤痕套": "InjurySet",
-    "injury": "InjurySet",
-    "守护": "ProtectionSet",
-    "护盾": "ProtectionSet",
-    "护盾套": "ProtectionSet",
-    "protection": "ProtectionSet",
-    "prot": "ProtectionSet",
-    "激流": "TorrentSet",
-    "torrent": "TorrentSet",
-    "逆转": "ReversalSet",
-    "逆袭": "ReversalSet",
-    "逆袭套": "ReversalSet",
-    "reversal": "ReversalSet",
-    "反制": "RiposteSet",
-    "反制套": "RiposteSet",
-    "还击": "RiposteSet",
-    "还击套": "RiposteSet",
-    "回击": "RiposteSet",
-    "回击套": "RiposteSet",
-    "riposte": "RiposteSet",
-    "开战": "WarfareSet",
-    "先攻": "WarfareSet",
-    "先攻套": "WarfareSet",
-    "warfare": "WarfareSet",
-    "opener": "WarfareSet",
-    "追击": "PursuitSet",
-    "pursuit": "PursuitSet",
-    "chase": "PursuitSet",
-    "弱化": "WeakeningSet",
-    "弱化套": "WeakeningSet",
-    "削弱": "WeakeningSet",
-    "削弱套": "WeakeningSet",
-    "weakening": "WeakeningSet",
-    "全力": "FervorSet",
-    "全力套": "FervorSet",
-    "狂热": "FervorSet",
-    "狂热套": "FervorSet",
-    "fervor": "FervorSet",
-}
+_RANK_SPECS: tuple[tuple[str, str, str], ...] = (
+    ("Epic", "传说", "epic 传说 红 红装"),
+    ("Heroic", "英雄", "heroic 英雄 紫 紫装"),
+    ("Rare", "稀有", "rare 稀有 蓝 蓝装"),
+    ("Good", "高级", "good 高级 绿"),
+    ("Normal", "普通", "normal 普通 白"),
+)
 
-GEAR_SLOTS: tuple[str, ...] = ("Weapon", "Helmet", "Armor", "Necklace", "Ring", "Boots")
+_ATTR_SPECS: tuple[tuple[str, str, str], ...] = (
+    ("fire", "火", "fire 火焰 火"),
+    ("ice", "水", "ice 寒气 冰 水"),
+    ("wind", "木", "wind 自然 木 风 earth"),
+    ("light", "光", "light 光明 光"),
+    ("dark", "暗", "dark 黑暗 暗"),
+)
 
-GEAR_ZH: dict[str, str] = {
-    "Weapon": "武器",
-    "Helmet": "头盔",
-    "Armor": "盔甲",
-    "Necklace": "项链",
-    "Ring": "戒指",
-    "Boots": "鞋子",
-}
+_ROLE_SPECS: tuple[tuple[str, str, str], ...] = (
+    ("knight", "骑士", "knight 骑士 坦克"),
+    ("warrior", "战士", "warrior 战士"),
+    ("assassin", "盗贼", "assassin 盗贼 刺客"),
+    ("ranger", "射手", "ranger 射手"),
+    ("mage", "魔导士", "mage 魔导士 法师"),
+    ("manauser", "精灵师", "manauser soulweaver 精灵师 奶妈"),
+)
 
-GEAR_ALIASES: dict[str, str] = {
-    "武器": "Weapon",
-    "刀": "Weapon",
-    "剑": "Weapon",
-    "weapon": "Weapon",
-    "w": "Weapon",
-    "头盔": "Helmet",
-    "头": "Helmet",
-    "帽子": "Helmet",
-    "helmet": "Helmet",
-    "helm": "Helmet",
-    "h": "Helmet",
-    "盔甲": "Armor",
-    "衣服": "Armor",
-    "甲": "Armor",
-    "护甲": "Armor",
-    "armor": "Armor",
-    "chest": "Armor",
-    "a": "Armor",
-    "项链": "Necklace",
-    "链": "Necklace",
-    "颈链": "Necklace",
-    "necklace": "Necklace",
-    "neck": "Necklace",
-    "n": "Necklace",
-    "戒指": "Ring",
-    "戒": "Ring",
-    "ring": "Ring",
-    "r": "Ring",
-    "鞋子": "Boots",
-    "鞋": "Boots",
-    "靴子": "Boots",
-    "boots": "Boots",
-    "boot": "Boots",
-    "b": "Boots",
-}
 
-STAT_ZH: dict[str, str] = {
-    "Attack": "固定攻击",
-    "AttackPercent": "攻击%",
-    "Defense": "固定防御",
-    "DefensePercent": "防御%",
-    "Health": "固定生命",
-    "HealthPercent": "生命%",
-    "Speed": "速度",
-    "CriticalHitChancePercent": "暴击率%",
-    "CriticalHitDamagePercent": "暴击伤害%",
-    "EffectivenessPercent": "效果命中%",
-    "EffectResistancePercent": "效果抵抗%",
-}
+def _expand_zh_aliases(specs: tuple[tuple[str, str, str], ...]) -> tuple[dict[str, str], dict[str, str]]:
+    return (
+        {k: zh for k, zh, _ in specs},
+        {a: k for k, _, aliases in specs for a in aliases.split()},
+    )
 
-STAT_ALIASES: dict[str, str] = {
-    "attack": "Attack",
-    "atk": "Attack",
-    "flatatk": "Attack",
-    "flatattack": "Attack",
-    "固定攻击": "Attack",
-    "小攻": "Attack",
-    "白字攻击": "Attack",
-    "attackpercent": "AttackPercent",
-    "atk%": "AttackPercent",
-    "atkpercent": "AttackPercent",
-    "攻击%": "AttackPercent",
-    "大攻": "AttackPercent",
-    "攻击力%": "AttackPercent",
-    "攻击": "AttackPercent",
-    "defense": "Defense",
-    "def": "Defense",
-    "flatdef": "Defense",
-    "flatdefense": "Defense",
-    "固定防御": "Defense",
-    "小防": "Defense",
-    "defensepercent": "DefensePercent",
-    "def%": "DefensePercent",
-    "defpercent": "DefensePercent",
-    "防御%": "DefensePercent",
-    "大防": "DefensePercent",
-    "防御力%": "DefensePercent",
-    "防御": "DefensePercent",
-    "health": "Health",
-    "hp": "Health",
-    "flathp": "Health",
-    "flathealth": "Health",
-    "固定生命": "Health",
-    "小生": "Health",
-    "小血": "Health",
-    "healthpercent": "HealthPercent",
-    "hp%": "HealthPercent",
-    "hppercent": "HealthPercent",
-    "生命%": "HealthPercent",
-    "大生": "HealthPercent",
-    "大血": "HealthPercent",
-    "生命力%": "HealthPercent",
-    "生命": "HealthPercent",
-    "血量": "HealthPercent",
-    "speed": "Speed",
-    "spd": "Speed",
-    "速度": "Speed",
-    "速": "Speed",
-    "criticalhitchancepercent": "CriticalHitChancePercent",
-    "critchance": "CriticalHitChancePercent",
-    "critrate": "CriticalHitChancePercent",
-    "cr": "CriticalHitChancePercent",
-    "cr%": "CriticalHitChancePercent",
-    "暴击率": "CriticalHitChancePercent",
-    "暴击率%": "CriticalHitChancePercent",
-    "暴率": "CriticalHitChancePercent",
-    "暴击": "CriticalHitChancePercent",
-    "criticalhitdamagepercent": "CriticalHitDamagePercent",
-    "critdamage": "CriticalHitDamagePercent",
-    "cd": "CriticalHitDamagePercent",
-    "cd%": "CriticalHitDamagePercent",
-    "cdmg": "CriticalHitDamagePercent",
-    "暴击伤害": "CriticalHitDamagePercent",
-    "暴击伤害%": "CriticalHitDamagePercent",
-    "爆伤": "CriticalHitDamagePercent",
-    "爆伤%": "CriticalHitDamagePercent",
-    "暴伤": "CriticalHitDamagePercent",
-    "effectivenesspercent": "EffectivenessPercent",
-    "effectiveness": "EffectivenessPercent",
-    "eff": "EffectivenessPercent",
-    "eff%": "EffectivenessPercent",
-    "效果命中": "EffectivenessPercent",
-    "效果命中%": "EffectivenessPercent",
-    "命中": "EffectivenessPercent",
-    "effectresistancepercent": "EffectResistancePercent",
-    "effectresistance": "EffectResistancePercent",
-    "res": "EffectResistancePercent",
-    "res%": "EffectResistancePercent",
-    "efr": "EffectResistancePercent",
-    "效果抵抗": "EffectResistancePercent",
-    "效果抵抗%": "EffectResistancePercent",
-    "抵抗": "EffectResistancePercent",
-    "抗性": "EffectResistancePercent",
-}
 
-RANK_ZH: dict[str, str] = {
-    "Epic": "传说",
-    "Heroic": "英雄",
-    "Rare": "稀有",
-    "Good": "高级",
-    "Normal": "普通",
-}
+SETS_BY_INDEX: tuple[str, ...] = tuple(s[0] for s in _SET_SPECS)
+SET_PIECES: dict[str, int] = {k: pcs for k, pcs, _, _ in _SET_SPECS}
+SET_ZH: dict[str, str] = {k: zh for k, _, zh, _ in _SET_SPECS}
+SET_ALIASES: dict[str, str] = {a: k for k, _, _, aliases in _SET_SPECS for a in aliases.split()}
 
-RANK_ALIASES: dict[str, str] = {
-    "epic": "Epic",
-    "传说": "Epic",
-    "红": "Epic",
-    "红装": "Epic",
-    "heroic": "Heroic",
-    "英雄": "Heroic",
-    "紫": "Heroic",
-    "紫装": "Heroic",
-    "rare": "Rare",
-    "稀有": "Rare",
-    "蓝": "Rare",
-    "蓝装": "Rare",
-    "good": "Good",
-    "高级": "Good",
-    "绿": "Good",
-    "normal": "Normal",
-    "普通": "Normal",
-    "白": "Normal",
-}
+GEAR_SLOTS: tuple[str, ...] = tuple(s[0] for s in _GEAR_SPECS)
+GEAR_ZH, GEAR_ALIASES = _expand_zh_aliases(_GEAR_SPECS)
+STAT_ZH, STAT_ALIASES = _expand_zh_aliases(_STAT_SPECS)
+RANK_ZH, RANK_ALIASES = _expand_zh_aliases(_RANK_SPECS)
+ATTRIBUTE_ZH, ATTRIBUTE_ALIASES = _expand_zh_aliases(_ATTR_SPECS)
+ROLE_ZH, ROLE_ALIASES = _expand_zh_aliases(_ROLE_SPECS)
 
-ATTRIBUTE_ZH: dict[str, str] = {
-    "fire": "火",
-    "ice": "水",
-    "wind": "木",
-    "light": "光",
-    "dark": "暗",
-}
-
-ATTRIBUTE_ALIASES: dict[str, str] = {
-    "fire": "fire",
-    "火焰": "fire",
-    "火": "fire",
-    "ice": "ice",
-    "寒气": "ice",
-    "冰": "ice",
-    "水": "ice",
-    "wind": "wind",
-    "自然": "wind",
-    "木": "wind",
-    "风": "wind",
-    "earth": "wind",
-    "light": "light",
-    "光明": "light",
-    "光": "light",
-    "dark": "dark",
-    "黑暗": "dark",
-    "暗": "dark",
-}
-
-ROLE_ZH: dict[str, str] = {
-    "knight": "骑士",
-    "warrior": "战士",
-    "assassin": "盗贼",
-    "ranger": "射手",
-    "mage": "魔导士",
-    "manauser": "精灵师",
-}
-
-ROLE_ALIASES: dict[str, str] = {
-    "knight": "knight",
-    "骑士": "knight",
-    "坦克": "knight",
-    "warrior": "warrior",
-    "战士": "warrior",
-    "assassin": "assassin",
-    "盗贼": "assassin",
-    "刺客": "assassin",
-    "ranger": "ranger",
-    "射手": "ranger",
-    "mage": "mage",
-    "魔导士": "mage",
-    "法师": "mage",
-    "manauser": "manauser",
-    "soulweaver": "manauser",
-    "精灵师": "manauser",
-    "奶妈": "manauser",
-}
+_NORM_RE = re.compile(r"[\s_\-'’·.]+")
+_SKILL_EXTRAS = (
+    "note", "selfHpScaling", "selfAtkScaling", "selfDefScaling", "selfSpdScaling",
+    "increasedValue", "extraSelfHpScaling", "extraSelfDefScaling", "extraSelfAtkScaling",
+    "cdmgIncrease", "penetration",
+)
 
 
 def _norm_key(text: str) -> str:
-    return re.sub(r"[\s_\-'’·.]+", "", text.strip().lower())
+    return _NORM_RE.sub("", text.strip().lower())
 
 
 def _default_skills() -> dict[str, Any]:
-    return {
-        s: {
-            "hitTypes": ["normal"],
-            "targets": 0,
-            "rate": 0,
-            "pow": 0,
-            "options": [],
-        }
-        for s in ("S1", "S2", "S3")
-    }
+    return {s: {"hitTypes": ["normal"], "targets": 0, "rate": 0, "pow": 0, "options": []} for s in ("S1", "S2", "S3")}
 
 
 def _normalize_hero_skills(hero_info: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
-    """Mirror `app/js/lib/heroData.js` skill options normalization."""
     skills = hero_info.get("skills")
     if not isinstance(skills, dict):
         skills = _default_skills()
-
     out: dict[str, list[dict[str, Any]]] = {}
     for sk in ("S1", "S2", "S3"):
-        skill_data = skills.get(sk) or {}
-        options = [dict(opt) for opt in (skill_data.get("options") or [])]
-        for ht in skill_data.get("hitTypes") or []:
+        sd = skills.get(sk) or {}
+        options = [dict(opt) for opt in (sd.get("options") or [])]
+        for ht in sd.get("hitTypes") or []:
             if not any(ht in str(opt.get("name", "")) for opt in options):
-                opt: dict[str, Any] = {
-                    "name": f"{sk} {ht}",
-                    "rate": skill_data.get("rate", 0),
-                    "pow": skill_data.get("pow", 0),
-                    "targets": skill_data.get("targets", 0),
-                }
-                for extra in (
-                    "note",
-                    "selfHpScaling",
-                    "selfAtkScaling",
-                    "selfDefScaling",
-                    "selfSpdScaling",
-                    "increasedValue",
-                    "extraSelfHpScaling",
-                    "extraSelfDefScaling",
-                    "extraSelfAtkScaling",
-                    "cdmgIncrease",
-                    "penetration",
-                ):
-                    if extra in skill_data and skill_data[extra] is not None:
-                        opt[extra] = skill_data[extra]
+                opt: dict[str, Any] = {"name": f"{sk} {ht}", "rate": sd.get("rate", 0), "pow": sd.get("pow", 0), "targets": sd.get("targets", 0)}
+                for extra in _SKILL_EXTRAS:
+                    if sd.get(extra) is not None:
+                        opt[extra] = sd[extra]
                 options.append(opt)
-        if not options:
-            options.append({"name": f"{sk} n/a", "targets": 0, "rate": 0, "pow": 0})
-        out[sk] = options
+        out[sk] = options or [{"name": f"{sk} n/a", "targets": 0, "rate": 0, "pow": 0}]
     return out
 
 
 def _base_to_stat_obj(stats: dict[str, Any]) -> dict[str, Any]:
-    def _pct(val: Any) -> int:
-        if val is None:
-            return 0
-        return int(round(float(val) * 100))
-
+    pct = lambda v: 0 if v is None else int(round(float(v) * 100))
     return {
-        "atk": int(stats.get("atk", 0) or 0),
-        "hp": int(stats.get("hp", 0) or 0),
-        "def": int(stats.get("def", 0) or 0),
-        "cr": _pct(stats.get("chc", 0)),
-        "cd": _pct(stats.get("chd", 0)),
-        "eff": _pct(stats.get("eff", 0)),
-        "res": _pct(stats.get("efr", 0)),
-        "spd": int(stats.get("spd", 0) or 0),
-        "dac": _pct(stats.get("dac", 0)),
+        "atk": int(stats.get("atk", 0) or 0), "hp": int(stats.get("hp", 0) or 0), "def": int(stats.get("def", 0) or 0),
+        "cr": pct(stats.get("chc", 0)), "cd": pct(stats.get("chd", 0)),
+        "eff": pct(stats.get("eff", 0)), "res": pct(stats.get("efr", 0)),
+        "spd": int(stats.get("spd", 0) or 0), "dac": pct(stats.get("dac", 0)),
         "bonusStats": {
             "bonusMaxAtkPercent": stats.get("bonusMaxAtkPercent", 0) or 0,
             "bonusMaxDefPercent": stats.get("bonusMaxDefPercent", 0) or 0,
@@ -508,13 +152,28 @@ def _base_to_stat_obj(stats: dict[str, Any]) -> dict[str, Any]:
             "overrideAtk": stats.get("overrideAtk", 0) or 0,
             "overrideHp": stats.get("overrideHp", 0) or 0,
             "overrideDef": stats.get("overrideDef", 0) or 0,
-            "overrideAdditionalCr": _pct(stats.get("overrideAdditionalCr", 0)),
-            "overrideAdditionalCd": _pct(stats.get("overrideAdditionalCd", 0)),
+            "overrideAdditionalCr": pct(stats.get("overrideAdditionalCr", 0)),
+            "overrideAdditionalCd": pct(stats.get("overrideAdditionalCd", 0)),
             "overrideAdditionalSpd": stats.get("overrideAdditionalSpd", 0) or 0,
-            "overrideAdditionalEff": _pct(stats.get("overrideAdditionalEff", 0)),
-            "overrideAdditionalRes": _pct(stats.get("overrideAdditionalRes", 0)),
+            "overrideAdditionalEff": pct(stats.get("overrideAdditionalEff", 0)),
+            "overrideAdditionalRes": pct(stats.get("overrideAdditionalRes", 0)),
         },
     }
+
+
+def _load_json_dict(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _resolve_from(table: dict[str, str], raw: str, label: str) -> str:
+    if (val := table.get(_norm_key(raw))) is not None:
+        return val
+    raise ValueError(f"Unknown {label}: {raw!r}")
 
 
 class GameCatalog:
@@ -534,243 +193,122 @@ class GameCatalog:
         self._load()
 
     def _load(self) -> None:
-        zh_path = self.data_dir / "locales" / "zh" / "translation.json"
-        if zh_path.is_file():
-            try:
-                self.zh_translations = json.loads(zh_path.read_text(encoding="utf-8"))
-            except Exception:
-                self.zh_translations = {}
+        self.zh_translations = _load_json_dict(self.data_dir / "locales" / "zh" / "translation.json")
+        self.hero_data = _load_json_dict(self.data_dir / "cache" / "herodata.json")
+        self.artifact_data = _load_json_dict(self.data_dir / "cache" / "artifactdata.json")
 
-        hero_path = self.data_dir / "cache" / "herodata.json"
-        if hero_path.is_file():
-            try:
-                self.hero_data = json.loads(hero_path.read_text(encoding="utf-8"))
-            except Exception:
-                self.hero_data = {}
-
-        artifact_path = self.data_dir / "cache" / "artifactdata.json"
-        if artifact_path.is_file():
-            try:
-                self.artifact_data = json.loads(artifact_path.read_text(encoding="utf-8"))
-            except Exception:
-                self.artifact_data = {}
-
-        # Build hero bilingual index
-        for en_name in self.hero_data.keys():
+        for en_name, info in self.hero_data.items():
             zh_name = self.zh_translations.get(en_name, en_name)
             self._hero_en_to_zh[en_name] = zh_name
             self._hero_norm_to_en[_norm_key(en_name)] = en_name
             if zh_name and zh_name != en_name:
                 self._hero_zh_to_en[zh_name] = en_name
                 self._hero_norm_to_en[_norm_key(zh_name)] = en_name
-            hero_id = self.hero_data[en_name].get("_id")
-            if hero_id:
+            if hero_id := info.get("_id"):
                 self._hero_norm_to_en[_norm_key(str(hero_id))] = en_name
 
-        # Build set, gear, stat normalized indexes
         for set_en in SETS_BY_INDEX:
-            self._set_norm[_norm_key(set_en)] = set_en
-            self._set_norm[_norm_key(set_en.removesuffix("Set"))] = set_en
-            if set_en in SET_ZH:
-                self._set_norm[_norm_key(SET_ZH[set_en])] = set_en
-                self._set_norm[_norm_key(SET_ZH[set_en].removesuffix("套"))] = set_en
-        for alias, target in SET_ALIASES.items():
-            self._set_norm[_norm_key(alias)] = target
+            for tok in (set_en, set_en.removesuffix("Set"), SET_ZH[set_en], SET_ZH[set_en].removesuffix("套")):
+                self._set_norm[_norm_key(tok)] = set_en
+        self._set_norm.update({_norm_key(a): t for a, t in SET_ALIASES.items()})
 
-        for gear_en in GEAR_SLOTS:
-            self._gear_norm[_norm_key(gear_en)] = gear_en
-            self._gear_norm[_norm_key(GEAR_ZH[gear_en])] = gear_en
-        for alias, target in GEAR_ALIASES.items():
-            self._gear_norm[_norm_key(alias)] = target
+        for g in GEAR_SLOTS:
+            self._gear_norm[_norm_key(g)] = self._gear_norm[_norm_key(GEAR_ZH[g])] = g
+        self._gear_norm.update({_norm_key(a): t for a, t in GEAR_ALIASES.items()})
 
-        for stat_en, zh_label in STAT_ZH.items():
-            self._stat_norm[_norm_key(stat_en)] = stat_en
-            self._stat_norm[_norm_key(zh_label)] = stat_en
-        for alias, target in STAT_ALIASES.items():
-            self._stat_norm[_norm_key(alias)] = target
+        for st, zh in STAT_ZH.items():
+            self._stat_norm[_norm_key(st)] = self._stat_norm[_norm_key(zh)] = st
+        self._stat_norm.update({_norm_key(a): t for a, t in STAT_ALIASES.items()})
 
-    # --- Translations ---
     def hero_zh(self, en_name: str | None) -> str:
-        if not en_name:
-            return ""
-        return self._hero_en_to_zh.get(en_name, self.zh_translations.get(en_name, en_name))
+        return "" if not en_name else self._hero_en_to_zh.get(en_name, self.zh_translations.get(en_name, en_name))
 
     def artifact_zh(self, en_name: str | None) -> str:
-        if not en_name or en_name == "None":
-            return ""
-        return self.zh_translations.get(en_name, en_name)
+        return "" if (not en_name or en_name == "None") else self.zh_translations.get(en_name, en_name)
 
-    def set_zh(self, set_en: str) -> str:
-        return SET_ZH.get(set_en, set_en)
+    def set_zh(self, set_en: str) -> str: return SET_ZH.get(set_en, set_en)
+    def gear_zh(self, gear_en: str) -> str: return GEAR_ZH.get(gear_en, gear_en)
+    def stat_zh(self, stat_en: str) -> str: return STAT_ZH.get(stat_en, stat_en)
+    def rank_zh(self, rank_en: str) -> str: return RANK_ZH.get(rank_en, rank_en)
+    def attribute_zh(self, attr_en: str | None) -> str: return "" if not attr_en else ATTRIBUTE_ZH.get(attr_en.lower(), attr_en)
+    def role_zh(self, role_en: str | None) -> str: return "" if not role_en else ROLE_ZH.get(role_en.lower(), role_en)
 
-    def gear_zh(self, gear_en: str) -> str:
-        return GEAR_ZH.get(gear_en, gear_en)
-
-    def stat_zh(self, stat_en: str) -> str:
-        return STAT_ZH.get(stat_en, stat_en)
-
-    def rank_zh(self, rank_en: str) -> str:
-        return RANK_ZH.get(rank_en, rank_en)
-
-    def attribute_zh(self, attr_en: str | None) -> str:
-        if not attr_en:
-            return ""
-        return ATTRIBUTE_ZH.get(attr_en.lower(), attr_en)
-
-    def role_zh(self, role_en: str | None) -> str:
-        if not role_en:
-            return ""
-        return ROLE_ZH.get(role_en.lower(), role_en)
-
-    # --- Parsers (CN/EN -> canonical EN) ---
-    def resolve_set(self, raw: str) -> str:
-        key = _norm_key(raw)
-        if key in self._set_norm:
-            return self._set_norm[key]
-        raise ValueError(f"Unknown gear set: {raw!r}")
-
-    def resolve_gear(self, raw: str) -> str:
-        key = _norm_key(raw)
-        if key in self._gear_norm:
-            return self._gear_norm[key]
-        raise ValueError(f"Unknown gear slot: {raw!r}")
-
-    def resolve_stat(self, raw: str) -> str:
-        key = _norm_key(raw)
-        if key in self._stat_norm:
-            return self._stat_norm[key]
-        raise ValueError(f"Unknown stat type: {raw!r}")
-
-    def resolve_rank(self, raw: str) -> str:
-        key = _norm_key(raw)
-        if key in RANK_ALIASES:
-            return RANK_ALIASES[key]
-        raise ValueError(f"Unknown item rank: {raw!r}")
-
-    def resolve_attribute(self, raw: str) -> str:
-        key = _norm_key(raw)
-        if key in ATTRIBUTE_ALIASES:
-            return ATTRIBUTE_ALIASES[key]
-        raise ValueError(f"Unknown hero attribute: {raw!r}")
-
-    def resolve_role(self, raw: str) -> str:
-        key = _norm_key(raw)
-        if key in ROLE_ALIASES:
-            return ROLE_ALIASES[key]
-        raise ValueError(f"Unknown hero role: {raw!r}")
+    def resolve_set(self, raw: str) -> str: return _resolve_from(self._set_norm, raw, "gear set")
+    def resolve_gear(self, raw: str) -> str: return _resolve_from(self._gear_norm, raw, "gear slot")
+    def resolve_stat(self, raw: str) -> str: return _resolve_from(self._stat_norm, raw, "stat type")
+    def resolve_rank(self, raw: str) -> str: return _resolve_from(RANK_ALIASES, raw, "item rank")
+    def resolve_attribute(self, raw: str) -> str: return _resolve_from(ATTRIBUTE_ALIASES, raw, "hero attribute")
+    def resolve_role(self, raw: str) -> str: return _resolve_from(ROLE_ALIASES, raw, "hero role")
 
     def resolve_hero_name(self, query: str) -> str | None:
-        """Resolve a Chinese or English hero name to canonical Fribbels English name."""
         q = query.strip()
         if not q:
             return None
         if q in self.hero_data:
             return q
-        norm = _norm_key(q)
-        if norm in self._hero_norm_to_en:
-            return self._hero_norm_to_en[norm]
-
-        # Substring fallback (prefer shortest match on zh or en)
-        q_lower = q.lower()
-        matches: list[tuple[int, str]] = []
-        for en_name, zh_name in self._hero_en_to_zh.items():
-            if q_lower in en_name.lower() or q in zh_name:
-                matches.append((min(len(en_name), len(zh_name)), en_name))
-        if matches:
-            matches.sort(key=lambda x: (x[0], x[1]))
-            return matches[0][1]
-        return None
+        if hit := self._hero_norm_to_en.get(_norm_key(q)):
+            return hit
+        q_low = q.lower()
+        matches = [(min(len(en), len(zh)), en) for en, zh in self._hero_en_to_zh.items() if q_low in en.lower() or q in zh]
+        return min(matches)[1] if matches else None
 
     def hero_matches_query(self, en_name: str, query: str) -> bool:
         q = query.strip()
         if not q:
             return True
-        q_lower = q.lower()
-        zh_name = self.hero_zh(en_name)
-        return q_lower in en_name.lower() or q in zh_name or _norm_key(q) == _norm_key(en_name) or _norm_key(q) == _norm_key(zh_name)
+        zh = self.hero_zh(en_name)
+        if q.lower() in en_name.lower() or q in zh:
+            return True
+        qn = _norm_key(q)
+        return qn == _norm_key(en_name) or qn == _norm_key(zh)
 
     def sets_array_to_names(self, sets_arr: list[int] | None) -> list[dict[str, str]]:
-        """Convert Fribbels backend `sets` count array (len 24) to active set list."""
         if not sets_arr:
             return []
         active: list[dict[str, str]] = []
-        for idx, count in enumerate(sets_arr):
-            if idx >= len(SETS_BY_INDEX):
-                break
-            set_en = SETS_BY_INDEX[idx]
-            pieces = SET_PIECES[set_en]
-            activated = int(count) // pieces
-            for _ in range(activated):
-                active.append({"set": set_en, "set_zh": self.set_zh(set_en)})
+        for set_en, count in zip(SETS_BY_INDEX, sets_arr):
+            if count:
+                for _ in range(int(count) // SET_PIECES[set_en]):
+                    active.append({"set": set_en, "set_zh": SET_ZH.get(set_en, set_en)})
         return active
 
-    # --- Backend initialization payloads ---
     def build_base_stats_payload(self) -> dict[str, Any]:
-        """Build `/heroes/setBaseStats` payload matching `app/js/lib/heroData.js`."""
-        base_stats_by_name: dict[str, Any] = {}
+        out: dict[str, Any] = {}
         for name, info in self.hero_data.items():
             calc = info.get("calculatedStatus")
-            if not isinstance(calc, dict):
-                continue
-            lv50 = calc.get("lv50FiveStarFullyAwakened") or {}
-            lv60 = calc.get("lv60SixStarFullyAwakened") or {}
-            skills = _normalize_hero_skills(info)
-            base_stats_by_name[name] = {
-                "lv50FiveStarFullyAwakened": _base_to_stat_obj(lv50),
-                "lv60SixStarFullyAwakened": _base_to_stat_obj(lv60),
-                "skills": skills,
-            }
-        return {"baseStatsByName": base_stats_by_name}
+            if isinstance(calc, dict):
+                out[name] = {
+                    "lv50FiveStarFullyAwakened": _base_to_stat_obj(calc.get("lv50FiveStarFullyAwakened") or {}),
+                    "lv60SixStarFullyAwakened": _base_to_stat_obj(calc.get("lv60SixStarFullyAwakened") or {}),
+                    "skills": _normalize_hero_skills(info),
+                }
+        return {"baseStatsByName": out}
 
     def build_artifact_stats_payload(self) -> dict[str, Any]:
-        """Build `/heroes/setArtifactStats` payload matching `app/js/lib/api.js:setArtifacts`."""
         fixed: dict[str, Any] = {}
         for name, info in self.artifact_data.items():
-            item = dict(info)
             stats = info.get("stats") or {}
-            item["attack"] = stats.get("attack", 0)
-            item["health"] = stats.get("health", 0)
-            item["defense"] = stats.get("defense", 0)
-            fixed[name] = item
+            fixed[name] = {**info, "attack": stats.get("attack", 0), "health": stats.get("health", 0), "defense": stats.get("defense", 0)}
         return {"artifactStatsByName": fixed}
 
     def build_new_hero_template(self, en_name: str, *, hero_uuid: str, stars: int = 6) -> dict[str, Any] | None:
-        """Mirror `HeroesTab.getNewHeroByName` + `importer.js:387-409` for live-export merge."""
         info = self.hero_data.get(en_name)
         if not info:
             return None
-        skills = _normalize_hero_skills(info)
         return {
-            "id": hero_uuid,
-            "name": en_name,
-            "rarity": int(info.get("rarity", 5) or 5),
-            "attribute": info.get("attribute", ""),
-            "role": info.get("role", ""),
-            "stars": int(stars or 6),
-            "skills": skills,
-            "equipment": {},
-            "builds": [],
+            "id": hero_uuid, "name": en_name, "rarity": int(info.get("rarity", 5) or 5),
+            "attribute": info.get("attribute", ""), "role": info.get("role", ""),
+            "stars": int(stars or 6), "skills": _normalize_hero_skills(info), "equipment": {}, "builds": [],
         }
 
     def get_artifact_stats(self, artifact_name: str | None, artifact_level: Any) -> dict[str, float]:
-        """Compute scaled artifact attack/health/defense at level 0..30 (Fribbels formula)."""
-        if not artifact_name or artifact_name == "None":
-            return {"attack": 0.0, "health": 0.0, "defense": 0.0}
-        info = self.artifact_data.get(artifact_name)
+        info = self.artifact_data.get(artifact_name) if artifact_name and artifact_name != "None" else None
         if not info:
             return {"attack": 0.0, "health": 0.0, "defense": 0.0}
         try:
-            lvl = int(artifact_level)
+            lvl = max(0, min(int(artifact_level), 30))
         except (TypeError, ValueError):
             lvl = 0
-        lvl = max(0, min(lvl, 30))
         stats = info.get("stats") or {}
-        base_atk = float(stats.get("attack", 0) or 0)
-        base_hp = float(stats.get("health", 0) or 0)
-        base_def = float(stats.get("defense", 0) or 0)
-        # Fribbels ArtifactStatsDb scales linearly from base (lv0) to 13x/max at lv30;
-        # actually backend ArtifactStatsDb computes exact values; this matches Artifact.getStats in JS.
         factor = 1.0 + (lvl / 30.0) * 12.0 if lvl > 0 else 1.0
-        # Exact formula from Fribbels ArtifactStatsDb: max = base * 13? Let's keep conservative:
-        # backend's getHeroById already populates hero.artifactAttack/Health/Defense accurately!
-        return {"attack": base_atk * factor, "health": base_hp * factor, "defense": base_def * factor}
+        return {k: float(stats.get(k, 0) or 0) * factor for k in ("attack", "health", "defense")}

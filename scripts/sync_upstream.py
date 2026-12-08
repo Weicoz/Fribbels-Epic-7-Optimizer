@@ -1,8 +1,8 @@
 """Check and safely sync upstream fribbels/Fribbels-Epic-7-Optimizer updates.
 
-Designed for the forked personal-development workflow:
+Designed for the forked personal-development workflow (`Fribbels-Epic-7-Optimizer-plus`):
 - upstream = https://github.com/fribbels/Fribbels-Epic-7-Optimizer.git (branch: main)
-- origin   = https://github.com/Weicoz/Fribbels-Epic-7-Optimizer.git (branches: main, local-dev)
+- origin   = https://github.com/Weicoz/Fribbels-Epic-7-Optimizer-plus.git (branches: main, plus, local-dev)
 
 Usage:
     python scripts/sync_upstream.py check [--json] [--no-fetch]
@@ -178,7 +178,7 @@ def sync_upstream(
             f"Conflicting files: {conflict_files or info['overlap_files']}"
         )
 
-    # Fast-forward local mirror branch (main) if checked-out branch is different (e.g. local-dev)
+    # Fast-forward local mirror branch (main) if checked-out branch is different (e.g. plus / local-dev)
     if info["branch"] != branch:
         _run_git(["fetch", upstream, f"{branch}:{branch}"], repo_dir=repo_dir, check=False)
 

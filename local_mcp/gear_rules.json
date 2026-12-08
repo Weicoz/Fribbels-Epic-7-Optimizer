@@ -222,7 +222,7 @@
   "stage_thresholds": {
     "heroic": {
       "green":  {"0": 22.0, "3": 32.0, "6": 43.0, "9": 54.0, "12": 66.0, "15": 80.0},
-      "yellow": {"0": 22.0, "3": 32.0, "6": 43.0, "9": 54.0, "12": 66.0, "15": 78.0}
+      "yellow": {"0": 22.0, "3": 32.0, "6": 43.0, "9": 54.0, "12": 65.5, "15": 78.0}
     },
     "epic_88_plus": {
       "single_flat_plus0": 31.0,
@@ -512,6 +512,19 @@
     "min_remod_net_total_gs_delta": 3.0,
     "min_remod_speed_gain": 1.5,
     "min_p15_gs_for_top_list": 55.0,
-    "min_p15_spd_for_top_list": 13
+    "min_p15_spd_for_top_list": 13,
+    "min_reserve": {
+      "default": 2,
+      "core_stats": {
+        "Speed": 3,
+        "CriticalHitChancePercent": 2,
+        "CriticalHitDamagePercent": 2,
+        "AttackPercent": 2,
+        "HealthPercent": 2,
+        "DefensePercent": 2,
+        "EffectivenessPercent": 2,
+        "EffectResistancePercent": 2
+      }
+    }
   }
 }

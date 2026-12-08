@@ -77,10 +77,10 @@ python fribbelsctl.py upstream
 - **统一 ES 口径、单一规则真源与 Origin 修正（与 `weicoz-epic-seven/scripts/gear_eval.py` 0.0 漂移）**：全部阈值、11 协同簇、轨道 B 速度线、K1–K8、账号阶段预设、30 天 `herodata_stale_days` 与双表上级变换石区间均由 `load_gear_rules()` 动态加载（优先入参 / `E7_GEAR_RULES_PATH`，未设时回退内置 `local_mcp/gear_rules.json`），并在 `summary` 显式回报 `rules_source`（`"env"` / `"bundled"`）、`rule_version`（`2.2`）、`game_baseline` 与 `last_verified`。主属性强化 ES 锚点统一为 `Lv70 (3/6/9/12.5/16/20)`、`Lv78 (3.5/7/10.5/14/18/22.5)`、`Lv85 (4/8/12/16/20/25)`、`Lv88 (4.5/8.5/13/17.5/21.5/26.5)`、`Lv90 (4.5/9/13.5/18/22.5/27.5)`，平值副词条统一按固攻 `÷11`、固血 `÷56`、固防 `÷6` 折算；Origin `esh1_*`（raw Lv56、满强主属达 Lv78 档）自动按 `Lv78` 评估。
 - **品质优先与全阶段低等级拦截**：蓝/绿/白装直接止损；`<=Lv84` 拦截覆盖 `0 <= enh < 15`（高跳赌速轨除外），且 `+15` 旧等级淘汰边界统一覆盖 `<=Lv84`（消除 Lv81–84 审计黑洞）；品质判断严格优先于等级（`Lv88` 紫装套用紫装阈值）。
 - **11 协同词条簇、右三主属兼容与单固定值全覆盖拦截**：补全 `{爆伤%,攻%,血%,速}`、`{防%,血%,暴%,爆伤%,速}`、`{攻%,血%,命中%,速}`、`{攻%,血%,防%,抗性%,速}` 等共 11 组同向协同簇并严格校验右三件主属兼容；单固定值 `Lv85+` 红装（含 `Lv88/90`）按阶段分流（`+0` 严控 3 条同向且 `ES ≥ 28.0` / `Lv88+ ≥ 31.0`；`+3~+12` 仅拦截固定值吸收跳数 `rolls ≥ 2` 或未达绿/黄+K1–K8 的胚子，保护 0 跳固定值优质半成品）；拦截 `+0` 无固定值四不像红装（稀缺套降级人工复核，常驻/富余套止损）与 `+0` 非赌速紫装（须 `0 固定值` + 3 条同向 + `ES ≥ 22`）；`+0` 速度主属鞋与纯辅助四件套不一票否决，仅 `+6` 起命/抗双向均跳点（`rolls ≥ 2`）触发分叉止损。
-- **双轨止损线（解倒挂 + `+9 >=12` 速保护）**：
-  - **轨道 A（估算 ES）**：85 红 `+0 ≥ 26`（稀缺/高价值套/速度鞋放宽至 `25`，无协同普通套 `28`）、`+3 ≥ 38 / <35止`、`+6 ≥ 49 / <45止`、`+9 ≥ 60 / <56止`、`+12 ≥ 71 / <67止`；85 紫 `22 / 32 / 43 / 54 / 66`；88 红 `29(黄27，单固+0 ≥ 31) / 40(37) / 52(48) / 64(60) / 76(72)`。
+- **双轨止损线（解倒挂 + `+9 >=12` 速保护 + I11/I13 修复）**：
+  - **轨道 A（估算 ES）**：85 红 `+0 ≥ 26`（稀缺/高价值套/速度鞋放宽至 `25`，无协同普通套 `28`）、`+3 ≥ 38 / <35止`、`+6 ≥ 49 / <45止`、`+9 ≥ 60 / <56止`、`+12 ≥ 71 / <67止`；85 紫 `22 / 32 / 43 / 54 / 66(黄65.5)`；88 红 `29(黄27，单固+0 ≥ 31) / 40(37) / 52(48) / 64(60) / 76(72)`；`+0` 零固值无协同稀缺套需 `ES ≥ y_scar` 方入人工观察（修复低分协同反转）。
   - **轨道 B（赌速）**：鞋子全套永不进轨道 B；武/头全套 `≥3 速`（红武/头双固定值需 `≥4 速`）；衣/链/戒以 `≥4 速` 为主，`3 速` 仅限红装「`≤1` 固值且 `ES ≥ 28.0`」统一口径消除速度套倒挂；右三件固定主属仅 4 速起、`+3` 不跳速即止，`+9 ≥ 11` 或 `+12 ≥ 13` 直接拉满并重铸；全非鞋紫装（衣/链/戒）`+9` 与 `+12` 均按 `≥12 速` 保护，避免 `12` 速紫项链差 1 跳即 `16–18` 速被误杀。
-- **副词条转换石（Greater Mod Gem）v2.2 双表基准与 `mod_candidates_top`**：内建 `rolls=1..6` 双表（Lv90/重铸视角用 `reforged_greater_ranges`，Lv88/未重铸 Lv85 用 `unreforged_greater_ranges`，均值 `0.50`），严守部位禁区（武器禁防/防%、衣服禁攻/攻%）、主/副词条唯一性、禁洗入/洗出速度、尊重套装核心属性（如命中套不洗命中、抗性套不洗抗性）、已转换槽位（`modified=True`）单槽锁定，以及净收益门槛（`effective_gs_gain >= 4.0` 且 `net_total_gs_delta >= -2.0`，已改装重洗需 `>= 3.0`）；止损装、旧装（`<=Lv84`）与紫装 `+0` 一律 `recommended=False, high_mod_potential=False`；输出 `mod_candidates_top`（自动过滤止损装）并在单件结果附带 `mod_advice` 字段；边缘 `+15` 若属高变换潜能且 `post_mod_reforged_es >= reforge_min_es` 将自动免于误淘汰。
+- **副词条转换石（Greater Mod Gem）v2.2 双表基准、`min_reserve` 与 `mod_candidates_top`**：内建 `rolls=1..6` 双表（Lv90/重铸视角用 `reforged_greater_ranges`，Lv88/未重铸 Lv85 用 `unreforged_greater_ranges`，均值 `0.50`），支持 `gem_inventory` 与 `min_reserve` 库存预留底线（速度默认保留 3 颗、核心词条默认保留 2 颗），严守部位禁区（武器禁防/防%、衣服禁攻/攻%）、主/副词条唯一性、禁洗入/洗出速度、尊重套装核心属性（如命中套不洗命中、抗性套不洗抗性）、已转换槽位（`modified=True`）单槽锁定，以及净收益门槛（`effective_gs_gain >= 4.0` 且 `net_total_gs_delta >= -2.0`，已改装重洗需 `>= 3.0`）；止损装、旧装（`<=Lv84`）与紫装 `+0` 一律 `recommended=False, high_mod_potential=False`；输出 `mod_candidates_top`（自动过滤止损装）并在单件结果附带 `mod_advice` 字段；边缘 `+15` 若属高变换潜能且 `post_mod_reforged_es >= reforge_min_es` 将自动免于误淘汰，其余已穿戴旧 `+15` 标注「零占格保留不拆卖」、无主 `+15` 标注「优先梯次下放零占格衣架」。
 - **跨仓 47 条黄金回归夹具**：`tests_mcp/golden_cases.json` 与 `weicoz-epic-seven` 同源字节级同步（支持 `E7_GOLDEN_CASES_PATH` 覆盖），在离线测试中校验全部 47 条核心/边界/v2.2 双表变换石/Lv88 单固/Lv85+15 场景 0 漂移。
 - **精确 K1–K8 跨界保底与重铸/`+15` 淘汰判定**：K1（必暴核）至 K7（输出套全肉）均采用精确零冲突原型条件 + 黄灯分（稀缺套同步享 `scarce_tol=1.0` 宽容）+ 核心单条阈值（`+6 ≥ 12% / +9 ≥ 16% / +12 ≥ 20%`）；仅 K8 单条极值（`+6/+9` ≥28%/24%爆伤/18%暴/16速；`+12/+15` ≥32%/28%爆伤/22%暴/17速）可无视黄灯分并在 `+15` 淘汰审计中硬保底。`Lv85+15` 重铸榜与 `+15` 淘汰审计统一按 Lv90 重铸预期 ES（默认 `<80`，随账号阶段自动在 `74/80/84` 切换）与高速硬保护（当前 `≥12` 速或重铸达各部位动态保护速线）判定，`is_locked()` 同时识别 `locked` 与实时导出键 `l: true`，严禁淘汰已锁装备；`include_equipped=False` 时 `locked_items_count` / `esh1_lv78_corrected_count` 仅统计实际扫描件（同时在 `summary` 提供 `total_*` 全库统计）。
 - **动态 `AccountProfile` 自适应与版本元信息**：批量评估自动按全号 `Lv85+15` GS 中位与 `Lv90` 件数划档 `early / mid_late / endgame`，按各部位 Top-5 速度动态调整速度保护线，按实时 `set_counts / slot_set_counts` 动态区分稀缺（`<30` 或部位 `<=2`，享黄线 `1.0` 分宽容与人工复核降级）、常规与富余（`>=100`，刷齐自动收紧）套装；遇到官方新版本未知套装 ID 默认按稀缺套保护绝不误杀并提示同步上游；`summary` 输出 `rule_version`（`2.2`）、`game_baseline`、`account_profile`、`unknown_sets_detected` 与 `herodata_stale` 提醒。
@@ -118,8 +118,12 @@ python scripts/deploy_local_app.py rollback --target <本地Fribbels安装目录
 # 快检（语法、零侵入、离线单测、MCP 子进程握手）
 python scripts/verify.py --tier quick
 
-# 全检（含真实 backend.jar 端到端优化与原存档只读校验）
+# 全检（含 15 类属性测试、11 条形式化不变量证明、真实 backend.jar 端到端优化与原存档只读校验）
 python scripts/verify.py --tier full
+
+# 单独运行属性测试与形式化不变量证明
+python -m unittest tests_mcp.test_properties -v
+python tests_mcp/verify_invariants.py --trials 2000
 
 # 全检 + 本地桌面端目标环境真实启动验收
 python scripts/verify.py --tier full --local-app <本地Fribbels安装目录>
