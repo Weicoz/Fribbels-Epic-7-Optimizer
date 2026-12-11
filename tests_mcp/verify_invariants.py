@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
-import importlib.util
 import json
 import math
 import os
@@ -35,6 +34,7 @@ from local_mcp import evaluator as ev  # noqa: E402
 from local_mcp.config import RuntimeConfig, detect_saves_dir  # noqa: E402
 from local_mcp.i18n import GEAR_SLOTS, GameCatalog  # noqa: E402
 from local_mcp.service import FribbelsService, verify_global_zero_conflicts  # noqa: E402
+from tests_mcp._gear_eval_loader import discover_gear_eval, load_gear_eval_module  # noqa: E402
 
 ALL_STATS: tuple[str, ...] = (
     "AttackPercent",
@@ -286,13 +286,9 @@ def discover_live_export(explicit_path: str = "") -> Path | None:
 
 
 def discover_skill_gear_eval() -> Path | None:
-    """Dynamically locate sibling `weicoz-skills/skills/weicoz-epic-seven/scripts/gear_eval.py`."""
-    env_p = os.environ.get("E7_GEAR_EVAL_PATH", "").strip()
-    if env_p:
-        p = Path(env_p).expanduser()
-        return p if p.is_file() else None
-    sibling = REPO_ROOT.parent / "weicoz-skills" / "skills" / "weicoz-epic-seven" / "scripts" / "gear_eval.py"
-    return sibling if sibling.is_file() else None
+    """Locate gear_eval by priority: E7_GEAR_EVAL_PATH -> e7_ops_engine -> ../e7-ops-engine -> legacy weicoz-skills."""
+    src = discover_gear_eval(REPO_ROOT)
+    return src.path if src is not None else None
 
 
 class InMemoryFribbelsBackend:
@@ -1416,37 +1412,34 @@ def verify_inv11(
     rand_n: int,
     live_items: list[dict[str, Any]] | None,
 ) -> dict[str, Any]:
-    """INV-11: Cross-Engine Zero Drift vs sibling `weicoz-epic-seven/scripts/gear_eval.py`."""
+    """INV-11: Cross-Engine Zero Drift vs `e7_ops_engine.rules.gear_eval` (or legacy fallback)."""
     t0 = time.perf_counter()
-    ge_path = discover_skill_gear_eval()
-    if ge_path is None:
+    ge_src = discover_gear_eval(REPO_ROOT)
+    if ge_src is None:
         return {
             "id": "INV-11",
             "name": "跨引擎零漂移 (Cross-Engine Zero Drift)",
             "status": "SKIPPED",
-            "method": "未检测到同级 weicoz-skills/skills/weicoz-epic-seven/scripts/gear_eval.py，按规程记 SKIPPED 不伪造通过",
+            "method": "未检测到 E7_GEAR_EVAL_PATH / e7_ops_engine.rules.gear_eval / ../e7-ops-engine / weicoz-skills 对照引擎，按规程记 SKIPPED 不伪造通过",
             "domain_size": 0,
             "elapsed_ms": round((time.perf_counter() - t0) * 1000, 1),
-            "details": "可通过环境变量 E7_GEAR_EVAL_PATH 指定对照引擎路径。",
+            "details": "可通过环境变量 E7_GEAR_EVAL_PATH 或安装 e7-ops-engine 指定对照引擎。",
             "counterexample": None,
         }
 
-    # Load sibling gear_eval dynamically without polluting global state
-    spec = importlib.util.spec_from_file_location("_weicoz_skill_gear_eval", str(ge_path))
-    if spec is None or spec.loader is None:
+    try:
+        ge = load_gear_eval_module(ge_src)
+    except Exception as exc:
         return {
             "id": "INV-11",
             "name": "跨引擎零漂移 (Cross-Engine Zero Drift)",
             "status": "SKIPPED",
-            "method": f"无法加载模块规范: {ge_path}",
+            "method": f"无法加载对照引擎 ({ge_src.origin}): {ge_src.path or ge_src.module_name}",
             "domain_size": 0,
             "elapsed_ms": round((time.perf_counter() - t0) * 1000, 1),
-            "details": "动态加载失败。",
+            "details": f"动态加载失败: {exc}",
             "counterexample": None,
         }
-    ge = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = ge
-    spec.loader.exec_module(ge)  # type: ignore[union-attr]
 
     rules_skill = ge.load_gear_rules()
     rules_local_w = {"_compiled_bundle": ev._get_rules_bundle(rules_local)}
@@ -1586,7 +1579,7 @@ def verify_inv11(
         "id": "INV-11",
         "name": "跨引擎零漂移 (Cross-Engine Zero Drift)",
         "status": "PROVED" if not has_ce else "COUNTEREXAMPLE",
-        "method": f"golden_cases({len(golden_cases)}条) + 随机样本({total_rand}件) + 实盘全量({live_count}件) 与 sibling gear_eval.py 逐字段对比",
+        "method": f"golden_cases({len(golden_cases)}条) + 随机样本({total_rand}件) + 实盘全量({live_count}件) 与对照引擎({ge_src.origin})逐字段对比",
         "domain_size": checked,
         "elapsed_ms": round((time.perf_counter() - t0) * 1000, 1),
         "details": (

@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import importlib.util
 import json
 import os
 import random
@@ -47,6 +46,7 @@ from local_mcp.evaluator import (
 )
 from local_mcp.i18n import GEAR_SLOTS, GameCatalog
 from local_mcp.service import FribbelsService, verify_global_zero_conflicts
+from tests_mcp._gear_eval_loader import GearEvalSource, discover_gear_eval, load_gear_eval_module
 
 T = TypeVar("T")
 
@@ -693,29 +693,14 @@ def _make_augmented_item(
 
 
 def _locate_gear_eval_script() -> Path | None:
-    env_p = os.environ.get("E7_GEAR_EVAL_PATH", "").strip()
-    if env_p:
-        p = Path(env_p).expanduser()
-        if p.is_file():
-            return p.resolve()
-    sibling = ROOT_DIR.parent / "weicoz-skills" / "skills" / "weicoz-epic-seven" / "scripts" / "gear_eval.py"
-    if sibling.is_file():
-        return sibling.resolve()
-    return None
+    src = discover_gear_eval(ROOT_DIR)
+    return src.path if src is not None else None
 
 
-def _load_external_gear_eval(script_path: Path) -> Any:
-    mod_name = "_external_weicoz_gear_eval"
-    if mod_name in sys.modules:
-        return sys.modules[mod_name]
-    spec = importlib.util.spec_from_file_location(mod_name, str(script_path))
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"Cannot load spec from {script_path}")
-    mod = importlib.util.module_from_spec(spec)
-    # Must register in sys.modules BEFORE exec_module so @dataclass resolves cls.__module__
-    sys.modules[mod_name] = mod
-    spec.loader.exec_module(mod)
-    return mod
+def _load_external_gear_eval(source: Path | GearEvalSource) -> Any:
+    if isinstance(source, GearEvalSource):
+        return load_gear_eval_module(source)
+    return load_gear_eval_module(GearEvalSource(kind="file", origin="env", path=source))
 
 
 # ===========================================================================
@@ -1889,17 +1874,17 @@ class TestGearAndServiceProperties(unittest.TestCase):
         )
 
     # ------------------------------------------------------------------
-    # P14: Cross-Engine 0-Drift Parity with `weicoz-epic-seven/scripts/gear_eval.py`
+    # P14: Cross-Engine 0-Drift Parity with `e7_ops_engine.rules.gear_eval`
     # ------------------------------------------------------------------
     def test_P14_cross_engine_zero_drift_with_gear_eval(self) -> None:
-        """P14: 250+ diverse random items produce 100% identical results between local_mcp and gear_eval.py."""
-        gear_eval_path = _locate_gear_eval_script()
-        if gear_eval_path is None:
+        """P14: 250+ diverse random items produce 100% identical results between local_mcp and gear_eval."""
+        gear_eval_src = discover_gear_eval(ROOT_DIR)
+        if gear_eval_src is None:
             self.skipTest(
-                "weicoz-epic-seven/scripts/gear_eval.py not found (set E7_GEAR_EVAL_PATH to enable cross-engine parity check)"
+                "gear_eval not found via E7_GEAR_EVAL_PATH, e7_ops_engine.rules.gear_eval, ../e7-ops-engine, or legacy weicoz-skills"
             )
 
-        gear_eval_mod = _load_external_gear_eval(gear_eval_path)
+        gear_eval_mod = _load_external_gear_eval(gear_eval_src)
         ext_rules = gear_eval_mod.load_gear_rules(str(RULES_PATH))
         loc_rules = load_gear_rules(RULES_PATH)
 
